@@ -17,6 +17,7 @@ type TorrentContextType = {
   updateTorrentStatus: (id: string, status: TorrentStatus) => void;
   setTorrentFlags: (id: string, isDownloading: boolean, isSeeding: boolean) => void;
   clearCompleted: () => void;
+  refresh: () => Promise<void>;
 };
 
 const TorrentContext = createContext<TorrentContextType>({
@@ -34,6 +35,7 @@ const TorrentContext = createContext<TorrentContextType>({
   updateTorrentStatus: () => {},
   setTorrentFlags: () => {},
   clearCompleted: () => {},
+  refresh: async () => {},
 });
 
 export const useTorrents = () => useContext(TorrentContext);
@@ -54,7 +56,7 @@ export const TorrentProvider = ({ children }: { children: React.ReactNode }) => 
   const {
     torrents: rawTorrents, loading,
     addTorrent: hookAddTorrent, pauseTorrent: hookPauseTorrent, resumeTorrent: hookResumeTorrent,
-    deleteTorrent: hookDeleteTorrent, setStatus,
+    deleteTorrent: hookDeleteTorrent, setStatus, refresh,
   } = useTorrent();
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -141,7 +143,7 @@ export const TorrentProvider = ({ children }: { children: React.ReactNode }) => 
         torrents, loading,
         selected, setSelected, toggleSelect,
         addTorrent, pauseTorrent, resumeTorrent, pauseAll, pauseSelected,
-        deleteTorrents, updateTorrentStatus, setTorrentFlags, clearCompleted,
+        deleteTorrents, updateTorrentStatus, setTorrentFlags, clearCompleted, refresh,
       }}
     >
       {children}

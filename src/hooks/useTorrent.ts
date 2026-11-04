@@ -151,6 +151,13 @@ export function useTorrent(){
         });
     } , []);
 
+    // reload the whole list from the backend; torrents with a change in flight keep their optimistic state
+    const refresh = async() : Promise<void> => {
+        const list = await getAllTorrents();
+        setTorrents((prev) => list.map((t) =>
+            pendingRef.current.has(t.info_hash) ? (prev.find((p) => p.info_hash === t.info_hash) ?? t) : t));
+    }
+
     // torrents with a status change in flight: the backend can take a long time to apply it
     // (resume re-validates every piece on disk), so polling must not overwrite the optimistic state
     const pendingRef = useRef<Set<string>>(new Set());
@@ -240,6 +247,7 @@ export function useTorrent(){
         resumeTorrent, 
         deleteTorrent, 
         setStatus,
+        refresh,
         changeTorrentStatus, 
         getAllTorrents, 
         getTorrentStatus}
