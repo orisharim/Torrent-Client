@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent, RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Download, MoreVertical, Pause, Play, Trash2, WifiOff, X } from "lucide-react";
+import { Download, MoreVertical, Pause, Play, RotateCw, Trash2, WifiOff, X } from "lucide-react";
 import { useTorrents } from "../../context/TorrentContext";
 import type { Torrent } from "../../services/types";
 import { useUI } from "../../context/UIContext";
@@ -86,7 +86,8 @@ export const TorrentTable = () => {
     toggleSelect,
     pauseTorrent, 
     resumeTorrent,
-    deleteTorrents, 
+    retryTorrent,
+    deleteTorrents,
     setTorrentFlags,
   } = useTorrents();
   const { filterText, openAddDialog } = useUI();
@@ -181,6 +182,7 @@ export const TorrentTable = () => {
                   selected={selected.has(torrent.id)}
                   onToggleSelect={toggleSelect}
                   onSetFlags={setTorrentFlags}
+                  onRetry={retryTorrent}
                   onOpenActions={setActionsFor}
                   onHoverStart={(event) => {
                     if (!getShowHoverCard()) return;
@@ -228,6 +230,7 @@ export const TorrentTable = () => {
             onClose={() => setActionsFor(null)}
             onPause={() => pauseTorrent(live.id)}
             onResume={() => resumeTorrent(live.id)}
+            onRetry={() => retryTorrent(live.id)}
             onDelete={() => { setPendingDelete([live.id]); setActionsFor(null); }}
           />
         );
@@ -273,13 +276,16 @@ type TableRowProps = {
   selected: boolean;
   onToggleSelect: (id: string) => void;
   onSetFlags: (id: string, isDownloading: boolean, isSeeding: boolean) => void;
+  onRetry: (id: string) => void;
   onOpenActions: (torrent: Torrent) => void;
   onHoverStart: (event: MouseEvent) => void;
   onHoverMove: (event: MouseEvent) => void;
   onHoverEnd: () => void;
 };
 
-const TableRow = ({ index, torrent, standby, selected, onToggleSelect, onSetFlags, onOpenActions, onHoverStart, onHoverMove, onHoverEnd }: TableRowProps) => {
+const failedBadgeCls = "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300";
+
+const TableRow = ({ index, torrent, standby, selected, onToggleSelect, onSetFlags, onRetry, onOpenActions, onHoverStart, onHoverMove, onHoverEnd }: TableRowProps) => {
   // while a change is being applied, show the requested value in a lighter color;
   // the real state is only shown once the backend finishes
   const shownDownloading = torrent.pending?.isDownloading ?? torrent.isDownloading;
@@ -311,6 +317,17 @@ const TableRow = ({ index, torrent, standby, selected, onToggleSelect, onSetFlag
         <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-medium ${statusStyles.Paused}`}>
           Standby · No internet connection
         </span>
+      )}
+      {!standby && torrent.stalled && (
+        <div className="flex items-center gap-2 mt-1">
+          <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${failedBadgeCls}`}>Download failed</span>
+          <button
+            onClick={() => onRetry(torrent.id)}
+            className="text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline"
+          >
+            Try again
+          </button>
+        </div>
       )}
     </td>
     <td className="px-4 py-3 text-gray-500 dark:text-gray-400 whitespace-nowrap">{torrent.size > 0 ? `${torrent.size.toFixed(2)} GB` : "—"}</td>
@@ -368,20 +385,50 @@ const TableRow = ({ index, torrent, standby, selected, onToggleSelect, onSetFlag
   );
 };
 
+type PeersModalProps = { torrent: Torrent; onClose: () => void };
+
+const PeersModal = ({ torrent, onClose }: PeersModalProps) => (
+  <Modal onClose={onClose} widthCls="max-w-md" panelCls="bg-white dark:bg-stone-800">
+    <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-blue-100 dark:border-blue-900">
+      <span className="font-medium text-sm text-stone-800 dark:text-stone-100 truncate" title={torrent.name}>
+        Peers · {torrent.name}
+      </span>
+      <button
+        onClick={onClose}
+        className="shrink-0 p-1 rounded-full text-stone-400 dark:text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-700 transition-colors"
+      >
+        <X size={16} />
+      </button>
+    </div>
+    <div className="px-4 py-4 text-sm">
+      <p className="text-gray-700 dark:text-gray-200">
+        Connected peers: <span className="font-semibold">{torrent.peers}</span>
+      </p>
+      {/* TODO: list each peer (address, download/upload speed, choke state) once the backend exposes it */}
+      <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">
+        Per-peer details aren't available yet — the server only reports the number of connected peers.
+      </p>
+    </div>
+  </Modal>
+);
+
 type ActionsModalProps = {
   torrent: Torrent;
   standby: boolean;
   onClose: () => void;
   onPause: () => void;
   onResume: () => void;
+  onRetry: () => void;
   onDelete: () => void;
 };
 
-const ActionsModal = ({ torrent, standby, onClose, onPause, onResume, onDelete }: ActionsModalProps) => {
+const ActionsModal = ({ torrent, standby, onClose, onPause, onResume, onRetry, onDelete }: ActionsModalProps) => {
+  const [showPeers, setShowPeers] = useState(false);
   const canPause = torrent.status === "Downloading" || torrent.status === "Seeding";
   const canResume = torrent.status === "Paused";
-  const badge = standby ? "Standby" : torrent.status;
-  const badgeCls = standby ? statusStyles.Paused : statusStyles[torrent.status];
+  const failed = !standby && torrent.stalled;
+  const badge = standby ? "Standby" : failed ? "Download failed" : torrent.status;
+  const badgeCls = standby ? statusStyles.Paused : failed ? failedBadgeCls : statusStyles[torrent.status];
 
   const details: [string, string][] = [
     ["Size", torrent.size > 0 ? `${torrent.size.toFixed(2)} GB` : "Unknown"],
@@ -396,6 +443,9 @@ const ActionsModal = ({ torrent, standby, onClose, onPause, onResume, onDelete }
     ["Torrent file", torrent.torrentFilePath],
     ["Info hash", torrent.id],
   ];
+
+  // shown instead of the info dialog so Escape / backdrop only close one dialog at a time
+  if (showPeers) return <PeersModal torrent={torrent} onClose={() => setShowPeers(false)} />;
 
   return (
     <Modal onClose={onClose} widthCls="max-w-md" panelCls="bg-white dark:bg-stone-800">
@@ -419,12 +469,30 @@ const ActionsModal = ({ torrent, standby, onClose, onPause, onResume, onDelete }
           {details.map(([label, value]) => (
             <div key={label} className="contents">
               <dt className="text-blue-500 dark:text-blue-400">{label}</dt>
-              <dd className="text-gray-700 dark:text-gray-200 text-end break-all">{value}</dd>
+              <dd className="text-gray-700 dark:text-gray-200 text-end break-all">
+                {label === "Peers" ? (
+                  <button
+                    onClick={() => setShowPeers(true)}
+                    title="Show peers"
+                    className="underline decoration-dotted text-blue-600 dark:text-blue-400 hover:text-blue-800 dark:hover:text-blue-300"
+                  >
+                    {value}
+                  </button>
+                ) : value}
+              </dd>
             </div>
           ))}
         </dl>
       </div>
       <div className="p-2 mt-2 flex flex-col gap-1 border-t border-blue-100 dark:border-blue-900">
+        {failed && (
+          <button
+            onClick={onRetry}
+            className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-900/30 transition-colors"
+          >
+            <RotateCw size={16} /> Try again
+          </button>
+        )}
         {canPause && (
           <button
             onClick={onPause}

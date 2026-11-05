@@ -1,5 +1,6 @@
-import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
 import { useTorrent } from "../hooks/useTorrent";
+import { useOnline } from "../hooks/useOnline";
 import type { Torrent, TorrentStatus } from "../services/types";
 
 type TorrentContextType = {
@@ -12,6 +13,7 @@ type TorrentContextType = {
   addTorrent: (torrentFilePath: string, downloadPath: string) => Promise<void>;
   pauseTorrent: (id: string) => void;
   resumeTorrent: (id: string) => void;
+  retryTorrent: (id: string) => void;
   pauseAll: () => void;
   pauseSelected: () => void;
   deleteTorrents: (ids: string[]) => void;
@@ -20,6 +22,9 @@ type TorrentContextType = {
   clearCompleted: () => void;
   refresh: () => Promise<void>;
 };
+
+// how long a download may sit at 0 MB/s before it's reported as failed
+const STALL_TIMEOUT_MS = 30_000;
 
 const TorrentContext = createContext<TorrentContextType>({
   torrents: [],
@@ -31,6 +36,7 @@ const TorrentContext = createContext<TorrentContextType>({
   addTorrent: async () => {},
   pauseTorrent: () => {},
   resumeTorrent: () => {},
+  retryTorrent: () => {},
   pauseAll: () => {},
   pauseSelected: () => {},
   deleteTorrents: () => {},
@@ -61,8 +67,19 @@ export const TorrentProvider = ({ children }: { children: React.ReactNode }) => 
     deleteTorrent: hookDeleteTorrent, setStatus, refresh,
   } = useTorrent();
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const online = useOnline();
+  // when each torrent's speed first dropped to 0 while downloading (cleared as soon as data flows again)
+  const zeroSpeedSince = useRef<Map<string, number>>(new Map());
 
-  const torrents = useMemo<Torrent[]>(() => rawTorrents.map((t) => ({
+  const torrents = useMemo<Torrent[]>(() => rawTorrents.map((t) => {
+    const idle = online && t.is_downloading && t.download_speed <= 0
+      && t.downloaded_pieces < t.total_pieces && !pendingFlags[t.info_hash];
+    if (!idle) zeroSpeedSince.current.delete(t.info_hash);
+    else if (!zeroSpeedSince.current.has(t.info_hash)) zeroSpeedSince.current.set(t.info_hash, Date.now());
+    const since = zeroSpeedSince.current.get(t.info_hash);
+    return { ...t, stalled: since !== undefined && Date.now() - since >= STALL_TIMEOUT_MS };
+  }).map(({ stalled, ...t }) => ({
+    stalled,
     id: t.info_hash,
     name: torrentName(t.torrentFilePath),
     size: (t.total_size ?? 0) / 1024 ** 3,
@@ -79,7 +96,7 @@ export const TorrentProvider = ({ children }: { children: React.ReactNode }) => 
     torrentFilePath: t.torrentFilePath,
     downloadedPieces: t.downloaded_pieces,
     totalPieces: t.total_pieces,
-  })), [rawTorrents, pendingFlags]);
+  })), [rawTorrents, pendingFlags, online]);
 
   const toggleSelect = useCallback((id: string) => {
     setSelected((prev) => {
@@ -107,6 +124,15 @@ export const TorrentProvider = ({ children }: { children: React.ReactNode }) => 
     const raw = findByInfoHash(id);
     if (raw) hookResumeTorrent(id, raw.download_path);
   }, [findByInfoHash, hookResumeTorrent]);
+
+  // "try again": restart the download by pausing and resuming (the hook queues the second request)
+  const retryTorrent = useCallback((id: string) => {
+    const raw = findByInfoHash(id);
+    if (!raw) return;
+    zeroSpeedSince.current.delete(id);
+    void hookPauseTorrent(id, raw.download_path);
+    void hookResumeTorrent(id, raw.download_path);
+  }, [findByInfoHash, hookPauseTorrent, hookResumeTorrent]);
 
   const pauseAll = useCallback(() => {
     rawTorrents.filter((t) => t.is_downloading).forEach((t) => hookPauseTorrent(t.info_hash, t.download_path));
@@ -151,7 +177,7 @@ export const TorrentProvider = ({ children }: { children: React.ReactNode }) => 
       value={{
         torrents, loading, serverOffline,
         selected, setSelected, toggleSelect,
-        addTorrent, pauseTorrent, resumeTorrent, pauseAll, pauseSelected,
+        addTorrent, pauseTorrent, resumeTorrent, retryTorrent, pauseAll, pauseSelected,
         deleteTorrents, updateTorrentStatus, setTorrentFlags, clearCompleted, refresh,
       }}
     >
