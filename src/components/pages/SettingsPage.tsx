@@ -7,7 +7,7 @@ import Modal from "../ui/Modal";
 import Toggle from "../ui/Toggle";
 import { useSettings, DEFAULT_GLOBAL_SETTINGS } from "../../hooks/useSettings";
 import type { GlobalSettings } from "../../services/types";
-import { getStartDownloadingOnAdd, setStartDownloadingOnAdd } from "../../services/preferences";
+import { getShowHoverCard, setShowHoverCard, getStartDownloadingOnAdd, setStartDownloadingOnAdd } from "../../services/preferences";
 
 const Row = ({ label, sub, children }: { label: string; sub?: string; children: React.ReactNode }) => (
   <div className="flex items-center justify-between gap-3">
@@ -36,6 +36,7 @@ export const SettingsPage = ({ onClose }: SettingsPageProps) => {
   const [settings, setSettings] = useState<GlobalSettings>(DEFAULT_GLOBAL_SETTINGS);
   const [saved, setSaved] = useState(false);
   const [startOnAdd, setStartOnAdd] = useState(getStartDownloadingOnAdd);
+  const [hoverCard, setHoverCard] = useState(getShowHoverCard);
 
   // adopt the server-loaded settings as the editable draft once, when they first arrive
   const [prevLiveSettings, setPrevLiveSettings] = useState(liveSettings);
@@ -51,6 +52,7 @@ export const SettingsPage = ({ onClose }: SettingsPageProps) => {
   const handleSave = () => {
     saveSettings(settings); // REPLACE: await + error handling
     setStartDownloadingOnAdd(startOnAdd);
+    setShowHoverCard(hoverCard);
     setSaved(true);
     showToast("Settings saved");
     setTimeout(() => { setSaved(false); onClose(); }, 1200);
@@ -60,6 +62,7 @@ export const SettingsPage = ({ onClose }: SettingsPageProps) => {
     if (confirm("Reset all settings to defaults?")) {
       resetSettings().then(setSettings);
       setStartOnAdd(true);
+      setHoverCard(true);
     }
   };
 
@@ -102,6 +105,12 @@ export const SettingsPage = ({ onClose }: SettingsPageProps) => {
           <Section title="Adding torrents">
             <Row label="Start downloading when added" sub="Turn off to add torrents paused">
               <Toggle checked={startOnAdd} onChange={setStartOnAdd} />
+            </Row>
+          </Section>
+
+          <Section title="Interface">
+            <Row label="Show info card on hover" sub="Turn off to hide the card that follows the mouse over a torrent">
+              <Toggle checked={hoverCard} onChange={setHoverCard} />
             </Row>
           </Section>
 

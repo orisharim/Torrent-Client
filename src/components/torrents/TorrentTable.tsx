@@ -1,8 +1,13 @@
-import { useMemo, useState } from "react";
-import { Download, MoreVertical, Pause, Play, Trash2, X } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { MouseEvent, RefObject } from "react";
+import { createPortal } from "react-dom";
+import { Download, MoreVertical, Pause, Play, Trash2, WifiOff, X } from "lucide-react";
 import { useTorrents } from "../../context/TorrentContext";
 import type { Torrent } from "../../services/types";
 import { useUI } from "../../context/UIContext";
+import { useOnline } from "../../hooks/useOnline";
+import { getShowHoverCard } from "../../services/preferences";
+import { statusStyles } from "../ui/badgeStyles";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
 import EmptyState from "../ui/EmptyState";
@@ -32,11 +37,51 @@ const formatEstimatedTime = (torrent: Torrent) => {
   return `${secs}s`;
 };
 
+// info card that follows the mouse while hovering a row; positioned directly on the DOM node
+// (via ref) so mouse movement doesn't re-render the whole table
+type HoverCardProps = { torrent: Torrent; standby: boolean; cardRef: RefObject<HTMLDivElement | null> };
+
+const HoverCard = ({ torrent, standby, cardRef }: HoverCardProps) => {
+  const rows: [string, string][] = [
+    ["Status", standby ? "Standby (no internet)" : torrent.status],
+    ["Size", torrent.size > 0 ? `${torrent.size.toFixed(2)} GB` : "Unknown"],
+    ["Progress", `${torrent.progress.toFixed(1)}%`],
+    ["Speed", !standby && torrent.speed > 0 ? `${torrent.speed.toFixed(2)} MB/s` : "—"],
+    ["Peers", String(torrent.peers)],
+    ["ETA", standby ? "—" : formatEstimatedTime(torrent)],
+  ];
+
+  return createPortal(
+    <div
+      ref={cardRef}
+      className="fixed z-50 pointer-events-none max-w-xs rounded-xl border border-blue-100 dark:border-blue-900 bg-white dark:bg-stone-800 shadow-lg px-3 py-2.5 text-xs"
+      style={{ left: 0, top: 0 }}
+    >
+      <p className="font-semibold text-sm text-gray-800 dark:text-gray-100 wrap-break-word mb-2">{torrent.name}</p>
+      <div className="w-full bg-blue-100 dark:bg-blue-900/40 rounded-full h-1.5 overflow-hidden mb-2">
+        <div className="bg-blue-500 h-full rounded-full" style={{ width: `${torrent.progress}%` }} />
+      </div>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+        {rows.map(([label, value]) => (
+          <div key={label} className="contents">
+            <dt className="text-blue-500 dark:text-blue-400">{label}</dt>
+            <dd className="text-gray-700 dark:text-gray-200 text-end">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-2 font-mono text-[10px] text-stone-400 dark:text-stone-500 break-all">{torrent.id}</p>
+    </div>,
+    document.body,
+  );
+};
+
 export const TorrentTable = () => {
   const {
     torrents,
     loading,
-    selected, 
+    serverOffline,
+    refresh,
+    selected,
     setSelected, 
     toggleSelect,
     pauseTorrent, 
@@ -45,9 +90,35 @@ export const TorrentTable = () => {
     setTorrentFlags,
   } = useTorrents();
   const { filterText, openAddDialog } = useUI();
+  const online = useOnline();
 
   const [pendingDelete, setPendingDelete] = useState<string[]>([]);
   const [actionsFor, setActionsFor] = useState<Torrent | null>(null);
+
+  // id of the row under the mouse; the card reads the live torrent so its values keep updating
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const mouseRef = useRef({ x: 0, y: 0 });
+
+  const placeCard = () => {
+    const el = cardRef.current;
+    if (!el) return;
+    const gap = 16;
+    const { x, y } = mouseRef.current;
+    let left = x + gap;
+    let top = y + gap;
+    if (left + el.offsetWidth > window.innerWidth - 8) left = x - el.offsetWidth - gap;
+    if (top + el.offsetHeight > window.innerHeight - 8) top = y - el.offsetHeight - gap;
+    el.style.left = `${Math.max(8, left)}px`;
+    el.style.top = `${Math.max(8, top)}px`;
+  };
+
+  const handleRowMove = (event: MouseEvent) => {
+    mouseRef.current = { x: event.clientX, y: event.clientY };
+    placeCard();
+  };
+
+  useLayoutEffect(() => { if (hoveredId) placeCard(); });
 
   const filtered = useMemo(() => {
     const query = filterText.trim().toLowerCase();
@@ -70,6 +141,13 @@ export const TorrentTable = () => {
     <div className="bg-white dark:bg-stone-800 border border-blue-100 dark:border-blue-900 rounded-2xl overflow-hidden shadow-sm">
       {loading ? (
         <EmptyState title="Loading…" />
+      ) : serverOffline ? (
+        <EmptyState
+          icon={<WifiOff size={28} />}
+          title="Can't reach the torrent server"
+          description="Make sure the server is running. Retrying automatically…"
+          action={<Button text="Retry now" variant="primary" action={() => { void refresh(); }} />}
+        />
       ) : torrents.length === 0 ? (
         <EmptyState
           icon={<Download size={28} />}
@@ -81,6 +159,12 @@ export const TorrentTable = () => {
         <EmptyState title={`No torrents match "${filterText.trim()}"`} />
       ) : (
         <div className="overflow-x-hidden">
+          {!online && (
+            <div className="flex items-center gap-2 px-4 py-2 text-sm bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 border-b border-amber-100 dark:border-amber-900">
+              <WifiOff size={16} />
+              No internet connection — active torrents are on standby
+            </div>
+          )}
           <table className="w-full text-sm table-fixed">
             <TableHead
               allSelected={allSelected}
@@ -93,16 +177,35 @@ export const TorrentTable = () => {
                   key={torrent.id}
                   index={index}
                   torrent={torrent}
+                  standby={!online && (torrent.isDownloading || torrent.isSeeding)}
                   selected={selected.has(torrent.id)}
                   onToggleSelect={toggleSelect}
                   onSetFlags={setTorrentFlags}
                   onOpenActions={setActionsFor}
+                  onHoverStart={(event) => {
+                    if (!getShowHoverCard()) return;
+                    mouseRef.current = { x: event.clientX, y: event.clientY };
+                    setHoveredId(torrent.id);
+                  }}
+                  onHoverMove={handleRowMove}
+                  onHoverEnd={() => setHoveredId(null)}
                 />
               ))}
             </tbody>
           </table>
         </div>
       )}
+
+      {hoveredId && !actionsFor && (() => {
+        const hovered = torrents.find((t) => t.id === hoveredId);
+        return hovered ? (
+          <HoverCard
+            torrent={hovered}
+            standby={!online && (hovered.isDownloading || hovered.isSeeding)}
+            cardRef={cardRef}
+          />
+        ) : null;
+      })()}
 
       {pendingDelete.length > 0 && (
         <ConfirmDialog
@@ -115,15 +218,20 @@ export const TorrentTable = () => {
         />
       )}
 
-      {actionsFor && (
-        <ActionsModal
-          torrent={actionsFor}
-          onClose={() => setActionsFor(null)}
-          onPause={() => { pauseTorrent(actionsFor.id); setActionsFor(null); }}
-          onResume={() => { resumeTorrent(actionsFor.id); setActionsFor(null); }}
-          onDelete={() => { setPendingDelete([actionsFor.id]); setActionsFor(null); }}
-        />
-      )}
+      {actionsFor && (() => {
+        // read the live torrent so the dialog keeps updating while open
+        const live = torrents.find((t) => t.id === actionsFor.id) ?? actionsFor;
+        return (
+          <ActionsModal
+            torrent={live}
+            standby={!online && (live.isDownloading || live.isSeeding)}
+            onClose={() => setActionsFor(null)}
+            onPause={() => pauseTorrent(live.id)}
+            onResume={() => resumeTorrent(live.id)}
+            onDelete={() => { setPendingDelete([live.id]); setActionsFor(null); }}
+          />
+        );
+      })()}
     </div>
   );
 };
@@ -161,15 +269,33 @@ const TableHead = ({ allSelected, someSelected, onToggleAll }: TableHeadProps) =
 type TableRowProps = {
   index: number;
   torrent: Torrent;
+  standby: boolean;
   selected: boolean;
   onToggleSelect: (id: string) => void;
   onSetFlags: (id: string, isDownloading: boolean, isSeeding: boolean) => void;
   onOpenActions: (torrent: Torrent) => void;
+  onHoverStart: (event: MouseEvent) => void;
+  onHoverMove: (event: MouseEvent) => void;
+  onHoverEnd: () => void;
 };
 
-const TableRow = ({ index, torrent, selected, onToggleSelect, onSetFlags, onOpenActions }: TableRowProps) => {
+const TableRow = ({ index, torrent, standby, selected, onToggleSelect, onSetFlags, onOpenActions, onHoverStart, onHoverMove, onHoverEnd }: TableRowProps) => {
+  // while a change is being applied, show the requested value in a lighter color;
+  // the real state is only shown once the backend finishes
+  const shownDownloading = torrent.pending?.isDownloading ?? torrent.isDownloading;
+  const shownSeeding = torrent.pending?.isSeeding ?? torrent.isSeeding;
+  const pendingClass = torrent.pending ? "opacity-40" : "";
   return (
-  <tr className={`text-sm border-b border-blue-50 dark:border-blue-900/50 last:border-0 transition-colors hover:bg-blue-50/50 dark:hover:bg-blue-900/20 ${selected ? "bg-blue-50 dark:bg-blue-900/30" : index % 2 ? "bg-blue-50/30 dark:bg-blue-950/20" : "bg-white dark:bg-stone-800"}`}>
+  <tr
+    onMouseEnter={onHoverStart}
+    onMouseMove={onHoverMove}
+    onMouseLeave={onHoverEnd}
+    onClick={(event) => {
+      // clicks on the checkboxes / buttons keep their own behavior
+      if ((event.target as HTMLElement).closest("input, button")) return;
+      onOpenActions(torrent);
+    }}
+    className={`cursor-pointer text-sm border-b border-blue-50 dark:border-blue-900/50 last:border-0 transition-colors hover:bg-blue-50/50 dark:hover:bg-blue-900/20 ${selected ? "bg-blue-50 dark:bg-blue-900/30" : index % 2 ? "bg-blue-50/30 dark:bg-blue-950/20" : "bg-white dark:bg-stone-800"}`}>
     <td className="px-4 py-3">
       <input
         type="checkbox"
@@ -180,7 +306,12 @@ const TableRow = ({ index, torrent, selected, onToggleSelect, onSetFlags, onOpen
     </td>
 
     <td className="px-4 py-3 font-medium text-gray-800 dark:text-gray-100">
-      <div className="max-w-64 truncate" title={torrent.name}>{torrent.name}</div>
+      <div className="max-w-64 truncate" >{torrent.name}</div>
+      {standby && (
+        <span className={`inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-medium ${statusStyles.Paused}`}>
+          Standby · No internet connection
+        </span>
+      )}
     </td>
     <td className="px-4 py-3 text-gray-500 dark:text-gray-400 whitespace-nowrap">{torrent.size > 0 ? `${torrent.size.toFixed(2)} GB` : "—"}</td>
 
@@ -197,7 +328,7 @@ const TableRow = ({ index, torrent, selected, onToggleSelect, onSetFlags, onOpen
     </td>
 
     <td className="px-4 py-3 text-gray-600 dark:text-gray-300 whitespace-nowrap hidden sm:table-cell">
-      {torrent.speed > 0 ? `${torrent.speed.toFixed(2)} MB/s` : "—"}
+      {!standby && torrent.speed > 0 ? `${torrent.speed.toFixed(2)} MB/s` : "—"}
     </td>
 
     <td className="px-4 py-3 text-gray-600 dark:text-gray-300 whitespace-nowrap hidden lg:table-cell">
@@ -207,20 +338,20 @@ const TableRow = ({ index, torrent, selected, onToggleSelect, onSetFlags, onOpen
     <td className="px-3 py-3 text-center">
       <input
         type="checkbox"
-        checked={torrent.isDownloading}
-        onChange={(event) => onSetFlags(torrent.id, event.target.checked, torrent.isSeeding)}
+        checked={shownDownloading}
+        onChange={(event) => onSetFlags(torrent.id, event.target.checked, shownSeeding)}
         title="Downloading"
-        className="rounded border-blue-300 dark:border-blue-600 text-blue-600 focus:ring-blue-500 cursor-pointer"
+        className={`rounded border-blue-300 dark:border-blue-600 text-blue-600 focus:ring-blue-500 cursor-pointer ${pendingClass}`}
       />
     </td>
 
     <td className="px-3 py-3 text-center">
       <input
         type="checkbox"
-        checked={torrent.isSeeding}
-        onChange={(event) => onSetFlags(torrent.id, torrent.isDownloading, event.target.checked)}
+        checked={shownSeeding}
+        onChange={(event) => onSetFlags(torrent.id, shownDownloading, event.target.checked)}
         title="Seeding"
-        className="rounded border-blue-300 dark:border-blue-600 text-blue-600 focus:ring-blue-500 cursor-pointer"
+        className={`rounded border-blue-300 dark:border-blue-600 text-blue-600 focus:ring-blue-500 cursor-pointer ${pendingClass}`}
       />
     </td>
 
@@ -239,18 +370,35 @@ const TableRow = ({ index, torrent, selected, onToggleSelect, onSetFlags, onOpen
 
 type ActionsModalProps = {
   torrent: Torrent;
+  standby: boolean;
   onClose: () => void;
   onPause: () => void;
   onResume: () => void;
   onDelete: () => void;
 };
 
-const ActionsModal = ({ torrent, onClose, onPause, onResume, onDelete }: ActionsModalProps) => {
+const ActionsModal = ({ torrent, standby, onClose, onPause, onResume, onDelete }: ActionsModalProps) => {
   const canPause = torrent.status === "Downloading" || torrent.status === "Seeding";
   const canResume = torrent.status === "Paused";
+  const badge = standby ? "Standby" : torrent.status;
+  const badgeCls = standby ? statusStyles.Paused : statusStyles[torrent.status];
+
+  const details: [string, string][] = [
+    ["Size", torrent.size > 0 ? `${torrent.size.toFixed(2)} GB` : "Unknown"],
+    ["Progress", `${torrent.progress.toFixed(1)}%`],
+    ["Pieces", `${torrent.downloadedPieces} / ${torrent.totalPieces}`],
+    ["Speed", !standby && torrent.speed > 0 ? `${torrent.speed.toFixed(2)} MB/s` : "—"],
+    ["ETA", standby ? "—" : formatEstimatedTime(torrent)],
+    ["Peers", String(torrent.peers)],
+    ["Downloading", torrent.isDownloading ? "Yes" : "No"],
+    ["Seeding", torrent.isSeeding ? "Yes" : "No"],
+    ["Save to", torrent.downloadPath],
+    ["Torrent file", torrent.torrentFilePath],
+    ["Info hash", torrent.id],
+  ];
 
   return (
-    <Modal onClose={onClose} widthCls="max-w-xs" panelCls="bg-white dark:bg-stone-800">
+    <Modal onClose={onClose} widthCls="max-w-md" panelCls="bg-white dark:bg-stone-800">
       <div className="flex items-center justify-between gap-3 px-4 py-3 border-b border-blue-100 dark:border-blue-900">
         <span className="font-medium text-sm text-stone-800 dark:text-stone-100 truncate" title={torrent.name}>
           {torrent.name}
@@ -262,7 +410,21 @@ const ActionsModal = ({ torrent, onClose, onPause, onResume, onDelete }: Actions
           <X size={16} />
         </button>
       </div>
-      <div className="p-2 flex flex-col gap-1">
+      <div className="px-4 pt-3">
+        <span className={`inline-block px-2 py-0.5 rounded-full text-xs font-medium ${badgeCls}`}>{badge}</span>
+        <div className="mt-3 w-full bg-blue-100 dark:bg-blue-900/40 rounded-full h-2 overflow-hidden">
+          <div className="bg-blue-500 h-full rounded-full" style={{ width: `${torrent.progress}%` }} />
+        </div>
+        <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-xs">
+          {details.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-blue-500 dark:text-blue-400">{label}</dt>
+              <dd className="text-gray-700 dark:text-gray-200 text-end break-all">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+      <div className="p-2 mt-2 flex flex-col gap-1 border-t border-blue-100 dark:border-blue-900">
         {canPause && (
           <button
             onClick={onPause}

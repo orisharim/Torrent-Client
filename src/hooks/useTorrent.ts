@@ -74,6 +74,9 @@ const postAddTorrent = async(
     torrentFilePath : string, 
     downloadPath : string,
     settings?: any) : Promise<{info_hash : string}> => {
+        // snapshot first: the POST doesn't return the info_hash, so the new torrent is the one not listed before
+        const keyOf = (t : {info_hash : string, download_path : string}) => `${t.info_hash}|${t.download_path}`;
+        const before = new Set((await getAllTorrents()).map(keyOf));
         const response = await fetch(`${API_BASE}/torrents` , {
             method : "POST",
             headers : jsonHeaders,
@@ -89,7 +92,7 @@ const postAddTorrent = async(
         await parseJson<{status : string}>(response);
         
         const allTorrents = await getAllTorrents();
-        const added = allTorrents.find(t => t.download_path === downloadPath)
+        const added = allTorrents.find(t => !before.has(keyOf(t)))
 
         if(!added){
             throw new Error("Failed to find added torrent")
@@ -140,27 +143,47 @@ export function useTorrent(){
     }, [torrents]);
 
 
+    // true when the backend can't be reached
+    const[serverOffline , setServerOffline] = useState(false);
+
     //intial load
     useEffect(() => {
         getAllTorrents().then((list) => {
             setTorrents(list);
+            setServerOffline(false);
             setLoading(false);
         }).catch(err => {
             console.error("Faild to load torrent: " , err);
+            setServerOffline(true);
             setLoading(false);
         });
     } , []);
 
-    // reload the whole list from the backend; torrents with a change in flight keep their optimistic state
+    // reload the whole list from the backend; torrents with a change in flight keep their current state
     const refresh = async() : Promise<void> => {
-        const list = await getAllTorrents();
-        setTorrents((prev) => list.map((t) =>
-            pendingRef.current.has(t.info_hash) ? (prev.find((p) => p.info_hash === t.info_hash) ?? t) : t));
+        try {
+            const list = await getAllTorrents();
+            setServerOffline(false);
+            setTorrents((prev) => list.map((t) =>
+                pendingRef.current.has(t.info_hash) ? (prev.find((p) => p.info_hash === t.info_hash) ?? t) : t));
+        } catch (err) {
+            console.error("Failed to refresh torrents: ", err);
+            setServerOffline(true);
+        }
     }
+
+    // while the server is down, keep trying to reconnect
+    useEffect(() => {
+        if (!serverOffline) return;
+        const retry = setInterval(() => { void refresh(); }, 5000);
+        return () => clearInterval(retry);
+    }, [serverOffline]);
 
     // torrents with a status change in flight: the backend can take a long time to apply it
     // (resume re-validates every piece on disk), so polling must not overwrite the optimistic state
     const pendingRef = useRef<Set<string>>(new Set());
+    // requested (not yet applied) flags per torrent, so the UI can show them in a "temporary" look
+    const [pendingFlags, setPendingFlags] = useState<Record<string, { is_downloading: boolean, is_seeding: boolean }>>({});
     // latest request made while one was in flight; sent once the current one finishes
     const queuedRef = useRef<Map<string, { download_path: string, is_downloading: boolean, is_seeding: boolean }>>(new Map());
 
@@ -174,7 +197,7 @@ export function useTorrent(){
                     if (pendingRef.current.has(updated.info_hash)) return;
                     setTorrents((prev) => 
                     prev.map((p) => p.info_hash === updated.info_hash ? updated : p));
-                }).catch(() => {});
+                }).catch(() => { setServerOffline(true); });
             });
         }, POLL_INTERVAL_MS);
         return () => clearInterval(interval); 
@@ -191,10 +214,10 @@ export function useTorrent(){
         }
     }
 
-    // optimistic update, then sync with the backend's real state once the request settles
+    // the UI keeps showing the real state while a change is in flight (see pendingFlags);
+    // it is only updated with the backend's real state once the request settles
     const applyStatus = async(info_hash : string, download_path : string, is_downloading : boolean, is_seeding : boolean) : Promise<void> => {
-        setTorrents((prev) => prev.map((t) =>
-            t.info_hash === info_hash ? {...t, is_downloading, is_seeding} : t));
+        setPendingFlags((prev) => ({...prev, [info_hash]: { is_downloading, is_seeding }}));
         if (pendingRef.current.has(info_hash)) {
             queuedRef.current.set(info_hash, { download_path, is_downloading, is_seeding });
             return;
@@ -217,10 +240,19 @@ export function useTorrent(){
             setTorrents((prev) => prev.map((t) => t.info_hash === info_hash ? fresh : t));
         } catch (err) {
             console.error("Failed to refresh torrent status: ", err);
+        } finally {
+            clearPending(info_hash);
         }
     }
 
-    const currentSeeding = (info_hash : string) => torrentRef.current.find(t => t.info_hash === info_hash)?.is_seeding || false;
+    const clearPending = (info_hash : string) => setPendingFlags((prev) => {
+        const rest = {...prev};
+        delete rest[info_hash];
+        return rest;
+    });
+
+    const currentSeeding = (info_hash : string) => pendingFlags[info_hash]?.is_seeding
+        ?? torrentRef.current.find(t => t.info_hash === info_hash)?.is_seeding ?? false;
 
     const pauseTorrent = (info_hash : string, download_path : string) : Promise<void> =>
         applyStatus(info_hash, download_path, false, currentSeeding(info_hash));
@@ -240,9 +272,11 @@ export function useTorrent(){
         applyStatus(info_hash, download_path, is_downloading, is_seeding);
 
     return {
-        torrents, 
+        torrents,
+        pendingFlags,
+        serverOffline,
         loading,
-        addTorrent, 
+        addTorrent,
         pauseTorrent, 
         resumeTorrent, 
         deleteTorrent, 

@@ -5,6 +5,7 @@ import type { Torrent, TorrentStatus } from "../services/types";
 type TorrentContextType = {
   torrents: Torrent[];
   loading: boolean;
+  serverOffline: boolean;
   selected: Set<string>;
   setSelected: React.Dispatch<React.SetStateAction<Set<string>>>;
   toggleSelect: (id: string) => void;
@@ -23,6 +24,7 @@ type TorrentContextType = {
 const TorrentContext = createContext<TorrentContextType>({
   torrents: [],
   loading: true,
+  serverOffline: false,
   selected: new Set(),
   setSelected: () => {},
   toggleSelect: () => {},
@@ -54,7 +56,7 @@ const torrentName = (torrentFilePath: string) => {
 
 export const TorrentProvider = ({ children }: { children: React.ReactNode }) => {
   const {
-    torrents: rawTorrents, loading,
+    torrents: rawTorrents, pendingFlags, serverOffline, loading,
     addTorrent: hookAddTorrent, pauseTorrent: hookPauseTorrent, resumeTorrent: hookResumeTorrent,
     deleteTorrent: hookDeleteTorrent, setStatus, refresh,
   } = useTorrent();
@@ -69,8 +71,15 @@ export const TorrentProvider = ({ children }: { children: React.ReactNode }) => 
     status: deriveStatus(t),
     isDownloading: t.is_downloading,
     isSeeding: t.is_seeding,
+    pending: pendingFlags[t.info_hash]
+      ? { isDownloading: pendingFlags[t.info_hash].is_downloading, isSeeding: pendingFlags[t.info_hash].is_seeding }
+      : undefined,
     peers: t.connected_peers,
-  })), [rawTorrents]);
+    downloadPath: t.download_path,
+    torrentFilePath: t.torrentFilePath,
+    downloadedPieces: t.downloaded_pieces,
+    totalPieces: t.total_pieces,
+  })), [rawTorrents, pendingFlags]);
 
   const toggleSelect = useCallback((id: string) => {
     setSelected((prev) => {
@@ -140,7 +149,7 @@ export const TorrentProvider = ({ children }: { children: React.ReactNode }) => 
   return (
     <TorrentContext.Provider
       value={{
-        torrents, loading,
+        torrents, loading, serverOffline,
         selected, setSelected, toggleSelect,
         addTorrent, pauseTorrent, resumeTorrent, pauseAll, pauseSelected,
         deleteTorrents, updateTorrentStatus, setTorrentFlags, clearCompleted, refresh,
