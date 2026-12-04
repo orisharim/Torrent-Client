@@ -113,8 +113,12 @@ class TorrentSession:
                     return
 
                 self._download_background_task = asyncio.create_task(self._download_background())
-                self._calculate_download_speed_task = asyncio.create_task(self._calculate_download_speed())
-                self._log_status_task = asyncio.create_task(self._log_session_status())
+                if self._calculate_download_speed_task is None:
+                    self._calculate_download_speed_task = asyncio.create_task(
+                        self._calculate_download_speed()
+                    )
+                if self._log_status_task is None:
+                    self._log_status_task = asyncio.create_task(self._log_session_status())
 
                 unchoked_peers = await self._peers.get_unchoked_peers()
                 self._download_tasks = []
@@ -259,12 +263,12 @@ class TorrentSession:
                 if downloaded_bytes_difference > 0:
                     self._download_speed_estimator.add_measurement(
                         downloaded_bytes_difference,
-                        now,
+                        self._last_download_time,
                     )
                 if uploaded_bytes_difference > 0:
                     self._upload_speed_estimator.add_measurement(
                         uploaded_bytes_difference,
-                        now,
+                        self._last_download_time,
                     )
                 self._current_download_speed = self._download_speed_estimator.get_estimated_speed(now)
                 self._current_upload_speed = self._upload_speed_estimator.get_estimated_speed(now)
@@ -437,6 +441,9 @@ class TorrentSession:
 
             await self._torrent_storage.add_piece(piece.index, None, assembled_data)
             self._logger.log_downloaded_piece(piece.index, f"piece {piece.index}")
+
+            await self._peers.send_have(piece.index)
+
             return True
 
         finally:

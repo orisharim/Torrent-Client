@@ -291,6 +291,13 @@ class Peers:
             await asyncio.gather(self._reconnect_task, return_exceptions=True)
             self._reconnect_task = None
 
+
+    async def send_have(self, piece_index: int) -> None:
+        async with self._peers_lock:
+            connections = list(self._connections)
+        for peer in connections:
+            await peer.send_have(piece_index)
+            
     async def _reserve_peer(self, peer_key: Tuple[str, int]) -> bool:
         async with self._peers_lock:
             max_connections = self._torrent_settings.max_connections

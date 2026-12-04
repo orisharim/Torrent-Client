@@ -10,10 +10,10 @@ async def main():
 
     torrent_settings = torrents_manager.TorrentSettings()
 
-    torrent_file_path = "C:\\Users\\itays\\Downloads\\Fedora-Budgie-Live-x86_64-45.torrent"
-    download_path = "C:\\Users\\itays\\Downloads\\"
-    # torrent_file_path = "/home/ori/Desktop/torrentsfortest/ubun.torrent"
-    # download_path = "/home/ori/Desktop/torrentsfortest/ubuntu"
+    # torrent_file_path = "C:\\Users\\itays\\Downloads\\Fedora-Budgie-Live-x86_64-45.torrent"
+    # download_path = "C:\\Users\\itays\\Downloads\\"
+    torrent_file_path = "/home/ori/Desktop/torrentsfortest/fedora.torrent"
+    download_path = "/home/ori/Desktop/torrentsfortest/fedora"
     info_hash = torrents_manager.TorrentFile(torrent_file_path).info_hash
     try:
         await torrents_manager.start_torrent_client()
