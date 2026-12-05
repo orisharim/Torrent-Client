@@ -192,12 +192,13 @@ Swagger(app, template={
             "required": True,
             "schema": {
                 "type": "object",
-                "required": ["is_downloading", "is_seeding"],
+                "minProperties": 1,
+                "description": "For each supplied mode, true starts it and false stops it; omitted modes stay unchanged.",
                 "properties": {
                     "is_downloading": {"type": "boolean", "example": True},
                     "is_seeding": {"type": "boolean", "example": False}
                 },
-                "example": {"is_downloading": True, "is_seeding": False}
+                "example": {"is_seeding": True}
             }
         },
         "GlobalSettings": {
@@ -319,14 +320,15 @@ def _validate_global_settings(payload):
 
 
 def _validate_torrent_status(payload):
-    for field in ("is_downloading", "is_seeding"):
-        if field not in payload:
-            return f"Missing {field} field"
-        if type(payload[field]) is not bool:
-            return f"{field} must be a boolean"
-    unknown_fields = set(payload) - {"is_downloading", "is_seeding"}
+    allowed_fields = {"is_downloading", "is_seeding"}
+    unknown_fields = set(payload) - allowed_fields
     if unknown_fields:
         return f"Unknown field: {sorted(unknown_fields)[0]}"
+    if not payload:
+        return "At least one status field is required"
+    for field in allowed_fields:
+        if field in payload and type(payload[field]) is not bool:
+            return f"{field} must be a boolean"
     return None
 
 
@@ -594,9 +596,8 @@ def change_torrent_status(info_hash, download_path):
                 required: true
                 schema:
                     type: object
-                    required:
-                        - is_downloading
-                        - is_seeding
+                    minProperties: 1
+                    description: For each supplied mode, true starts it and false stops it; omitted modes stay unchanged.
                     properties:
                         is_downloading:
                             type: boolean
@@ -619,7 +620,7 @@ def change_torrent_status(info_hash, download_path):
         return jsonify({"status": "error", "message": validation_error}), BAD_REQUEST
 
     if not run_manager(lambda: torrents_manager.change_torrent_status(
-        *torrent_key, user_input["is_downloading"], user_input["is_seeding"]
+        *torrent_key, **user_input
     )):
         return jsonify({"status": "error", "message": "Failed to change torrent status"}), GENERAL_ERROR    
     # Send a response back confirming receipt

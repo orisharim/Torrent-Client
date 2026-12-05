@@ -20,10 +20,7 @@ class SpeedEstimator:
             return 0.0
 
         total_amount = sum(amount for amount, _ in self.measurements)
-        time_span = current_time - self.measurements[0][1]
-
-        if time_span == 0:
-            return 0.0
+        time_span = max(current_time - self.measurements[0][1], 1.0)
 
         return total_amount / time_span
 

@@ -67,12 +67,10 @@ class TorrentSession:
         self._log_status_task: Optional[asyncio.Task] = None
         
         self._calculate_download_speed_task: Optional[asyncio.Task] = None
-        self._last_downloaded_piece_amount: int = 0
         self._last_uploaded_byte_amount: int = 0
         self._last_download_time: float = time.monotonic()
         self._current_download_speed: float = 0.0
         self._current_upload_speed: float = 0.0
-        self._download_speed_estimator = SpeedEstimator()
         self._upload_speed_estimator = SpeedEstimator()
 
     async def close_all(self) -> None:
@@ -99,7 +97,8 @@ class TorrentSession:
     
     async def start_downloads(self):
         """starts downloading pieces from peers if already downloading it will restart the download process."""
-        await self.stop_downloads()
+        if self._is_downloading:
+            await self.stop_downloads()
         self._is_downloading = True
         await self._peers.set_downloading(True)
 
@@ -108,7 +107,11 @@ class TorrentSession:
 
                 async with asyncio.TaskGroup() as startup_tasks:
                     startup_tasks.create_task(self._torrent_storage.wait_for_restore())
-                    startup_tasks.create_task(self.find_peers())
+                    if (
+                        not self._is_seeding
+                        or not await self._peers.has_connected_peers()
+                    ):
+                        startup_tasks.create_task(self.find_peers())
                 if not self._is_downloading and not self._is_seeding:
                     return
 
@@ -240,46 +243,33 @@ class TorrentSession:
             self._logger.log_torrent_session_status(status)
 
     async def _calculate_download_speed(self):
-        self._last_download_time = time.monotonic()
-        downloaded_pieces = await self._torrent_storage.get_downloaded_pieces()
-        self._last_downloaded_piece_amount = sum(
-            self._torrent_storage.get_piece_length(piece_index)
-            for piece_index in downloaded_pieces
-        )
-        self._last_uploaded_byte_amount = await self._torrent_storage.get_uploaded_bytes()
-        while self._is_downloading or self._is_seeding:
-            await asyncio.sleep(1.0)
-            downloaded_pieces = await self._torrent_storage.get_downloaded_pieces()
-            downloaded_bytes = sum(
-                self._torrent_storage.get_piece_length(piece_index)
-                for piece_index in downloaded_pieces
-            )
-            uploaded_bytes = await self._torrent_storage.get_uploaded_bytes()
-            now = time.monotonic()
-            download_time = now - self._last_download_time
-            if download_time > 0:
-                downloaded_bytes_difference = downloaded_bytes - self._last_downloaded_piece_amount
-                uploaded_bytes_difference = uploaded_bytes - self._last_uploaded_byte_amount
-                if downloaded_bytes_difference > 0:
-                    self._download_speed_estimator.add_measurement(
-                        downloaded_bytes_difference,
-                        self._last_download_time,
-                    )
-                if uploaded_bytes_difference > 0:
-                    self._upload_speed_estimator.add_measurement(
-                        uploaded_bytes_difference,
-                        self._last_download_time,
-                    )
-                self._current_download_speed = self._download_speed_estimator.get_estimated_speed(now)
-                self._current_upload_speed = self._upload_speed_estimator.get_estimated_speed(now)
-                self._logger.log_download_speed(self._current_download_speed / (1024 * 1024))
-                self._logger.log_upload_speed(self._current_upload_speed / (1024 * 1024))
-                self._last_downloaded_piece_amount = downloaded_bytes
-                self._last_uploaded_byte_amount = uploaded_bytes
-                self._last_download_time = now
-
-        self._current_download_speed = 0.0
-        self._current_upload_speed = 0.0
+        try:
+            self._last_download_time = time.monotonic()
+            self._last_uploaded_byte_amount = await self._torrent_storage.get_uploaded_bytes()
+            while self._is_downloading or self._is_seeding:
+                await asyncio.sleep(1.0)
+                peers = await self._peers.get_peers()
+                self._current_download_speed = sum(
+                    peer.get_download_speed() for peer in peers
+                )
+                uploaded_bytes = await self._torrent_storage.get_uploaded_bytes()
+                now = time.monotonic()
+                download_time = now - self._last_download_time
+                if download_time > 0:
+                    uploaded_bytes_difference = uploaded_bytes - self._last_uploaded_byte_amount
+                    if uploaded_bytes_difference > 0:
+                        self._upload_speed_estimator.add_measurement(
+                            uploaded_bytes_difference,
+                            self._last_download_time,
+                        )
+                    self._current_upload_speed = self._upload_speed_estimator.get_estimated_speed(now)
+                    self._logger.log_download_speed(self._current_download_speed / (1024 * 1024))
+                    self._logger.log_upload_speed(self._current_upload_speed / (1024 * 1024))
+                    self._last_uploaded_byte_amount = uploaded_bytes
+                    self._last_download_time = now
+        finally:
+            self._current_download_speed = 0.0
+            self._current_upload_speed = 0.0
 
     async def stop_downloads(self):
         async with self._stop_lock:
@@ -292,7 +282,8 @@ class TorrentSession:
             await self._cancel_task(self._start_downloads_task)
             self._start_downloads_task = None
             await self._peers.set_downloading(False)
-            await self._stop_trackers()
+            if not self._is_seeding:
+                await self._stop_trackers()
 
             if not self._is_seeding:
                 await self._cancel_task(self._log_status_task)
@@ -375,9 +366,11 @@ class TorrentSession:
             self._log_status_task = None
 
     async def start_seeding(self):
+        was_downloading = self._is_downloading
         self._is_seeding = True
         await self._peers.set_seeding(True)
-        await self.find_peers()
+        if not was_downloading or not await self._peers.has_connected_peers():
+            await self.find_peers()
         if self._calculate_download_speed_task is None:
             self._calculate_download_speed_task = asyncio.create_task(self._calculate_download_speed())
 
@@ -532,8 +525,8 @@ class TorrentSession:
         total_pieces = len(self._torrent_metadata.pieces)
         connection_status = await self._peers.get_connection_status()
         return {
-            "download_speed" : self._current_download_speed,
-            "upload_speed": self._current_upload_speed,
+            "download_speed" : self._current_download_speed / (1024 * 1024),
+            "upload_speed": self._current_upload_speed / (1024 * 1024),
             "downloaded_pieces": downloaded_piece_count,
             "total_pieces": total_pieces,
             "is_downloading": self._is_downloading,
@@ -546,13 +539,13 @@ class TorrentSession:
         }
 
     async def change_status(self, is_downloading: Optional[bool] = None, is_seeding: Optional[bool] = None) -> None:
-        if is_downloading is not None:
+        if is_downloading is not None and is_downloading != self._is_downloading:
             if is_downloading:
                 await self.start_downloads()
             else:
                 await self.stop_downloads()
 
-        if is_seeding is not None:
+        if is_seeding is not None and is_seeding != self._is_seeding:
             if is_seeding:
                 await self.start_seeding()
             else:
