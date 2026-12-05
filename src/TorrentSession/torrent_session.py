@@ -90,7 +90,7 @@ class TorrentSession:
         self._logger.close()
 
     async def find_peers(self):
-        if not self._is_downloading:
+        if not self._is_downloading and not self._is_seeding:
             return
         await self._start_trackers()
         await self._peers.connect_to_peers()
@@ -109,7 +109,7 @@ class TorrentSession:
                 async with asyncio.TaskGroup() as startup_tasks:
                     startup_tasks.create_task(self._torrent_storage.wait_for_restore())
                     startup_tasks.create_task(self.find_peers())
-                if not self._is_downloading:
+                if not self._is_downloading and not self._is_seeding:
                     return
 
                 self._download_background_task = asyncio.create_task(self._download_background())
@@ -360,9 +360,10 @@ class TorrentSession:
             )
 
     async def stop_seeding(self):
-        await self._peers.stop_seeding()
+        await self._peers.set_seeding(False)
         self._is_seeding = False
         if not self._is_downloading:
+            await self._stop_trackers()
             await self._cancel_task(self._calculate_download_speed_task)
             self._calculate_download_speed_task = None
         if not self._is_downloading and self._log_status_task is not None:
@@ -375,7 +376,8 @@ class TorrentSession:
 
     async def start_seeding(self):
         self._is_seeding = True
-        await self._peers.start_seeding()
+        await self._peers.set_seeding(True)
+        await self.find_peers()
         if self._calculate_download_speed_task is None:
             self._calculate_download_speed_task = asyncio.create_task(self._calculate_download_speed())
 

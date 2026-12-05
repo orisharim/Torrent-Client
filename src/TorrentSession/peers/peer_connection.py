@@ -15,6 +15,7 @@ class PeerConnection:
     CLOSE_CONNECTION_TIMEOUT = 120.0
     UPLOAD_TIMEOUT = 30.0
     REQUEST_TIMEOUT = 30.0
+    MAX_REQUEST_LENGTH = 16 * 1024
     
     MESSAGE_CHOKE = 0
     MESSAGE_UNCHOKE = 1
@@ -302,6 +303,16 @@ class PeerConnection:
         if (self._state.get_am_choking() or not self._state.get_am_seeding() or not self._state.is_peer_interested()):
             return
         piece_index, begin, length = protocol_encoder.unpack_request_payload(payload, "piece")
+        if (
+            piece_index < 0
+            or piece_index >= self._storage.get_total_piece_count()
+            or begin < 0
+            or length <= 0
+            or length > self.MAX_REQUEST_LENGTH
+            or begin >= self._storage.get_piece_length(piece_index)
+        ):
+            return
+        length = min(length, self._storage.get_piece_length(piece_index) - begin)
         if self._logger:
             self._logger.log_peer_piece_request(piece_index)
 
@@ -317,13 +328,20 @@ class PeerConnection:
             return
         if begin < 0 or length <= 0:
             return
+        if length > self.MAX_REQUEST_LENGTH:
+            return
         
         piece_length = self._storage.get_piece_length(piece_index)
         if begin >= piece_length:
             return
         
         read_length = min(length, piece_length - begin)
-        data = self._storage.read_piece_bytes(piece_index, begin, read_length)
+        data = await asyncio.to_thread(
+            self._storage.read_piece_bytes,
+            piece_index,
+            begin,
+            read_length,
+        )
         if data is None:
             return
         payload = protocol_encoder.pack_piece_payload(piece_index, begin, data)

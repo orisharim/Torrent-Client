@@ -44,6 +44,8 @@ class Peers:
     async def _reconnect(self):
         while True:
             await asyncio.sleep(self.RECONNECT_INTERVAL)
+            if not self._is_downloading and not self._is_seeding:
+                return
             try:
                 await self.connect_to_peers()
             except asyncio.CancelledError:
@@ -122,7 +124,7 @@ class Peers:
                     self._peers_info[peer_key] = PeerInfo(ip, port)
 
     async def add_incoming_connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, remote_peer_id: bytes ) -> bool:
-        if not self._is_seeding:
+        if not self._is_downloading and not self._is_seeding:
             return False
 
         peer = PeerConnection.from_connection(reader, writer, self._torrent_metadata.info_hash, self._peer_id, self._torrent_storage, self._logger)
@@ -153,7 +155,7 @@ class Peers:
                 await peer.close()
 
     async def connect_to_peers(self):
-        if not self._is_downloading:
+        if not self._is_downloading and not self._is_seeding:
             return
 
         candidates = await self._choose_best_connection_candidates()
@@ -197,7 +199,7 @@ class Peers:
             }
 
     async def _choose_best_connection_candidates(self) -> List[PeerInfo]:
-        if not self._is_downloading:
+        if not self._is_downloading and not self._is_seeding:
             return []
 
         await self._remove_closed_connections()
@@ -228,7 +230,7 @@ class Peers:
         peer = PeerConnection.from_address(peer_info.ip, peer_info.port, self._torrent_metadata.info_hash, self._peer_id, self._torrent_storage, self._logger)
         connected = False
         try:
-            if not self._is_downloading:
+            if not self._is_downloading and not self._is_seeding:
                 return False
 
             if not await peer.connect():
@@ -241,6 +243,8 @@ class Peers:
                     if self._logger:
                         self._logger.log_by_file("peers", f"Failed to start message loop for peer {peer._host}:{peer._port}")
                     return False
+            if self._is_seeding:
+                await peer.start_seeding()
 
             async with self._peers_lock:
                 self._connections.append(peer)
@@ -283,7 +287,7 @@ class Peers:
 
     async def set_downloading(self, is_downloading: bool) -> None:
         self._is_downloading = is_downloading
-        if is_downloading:
+        if is_downloading or self._is_seeding:
             return
 
         if self._reconnect_task is not None:
@@ -291,6 +295,22 @@ class Peers:
             await asyncio.gather(self._reconnect_task, return_exceptions=True)
             self._reconnect_task = None
 
+    async def set_seeding(self, is_seeding: bool) -> None:
+        self._is_seeding = is_seeding
+        if not is_seeding and not self._is_downloading:
+            if self._reconnect_task is not None:
+                self._reconnect_task.cancel()
+                await asyncio.gather(self._reconnect_task, return_exceptions=True)
+                self._reconnect_task = None
+
+        async with self._peers_lock:
+            connections = list(self._connections)
+        if is_seeding:
+            for peer in connections:
+                await peer.start_seeding()
+        else:
+            for peer in connections:
+                await peer.stop_seeding()
 
     async def send_have(self, piece_index: int) -> None:
         async with self._peers_lock:
@@ -344,6 +364,20 @@ class Peers:
             await asyncio.gather(self._reconnect_task, return_exceptions=True)
             self._reconnect_task = None
 
+        for task in (self._regular_choking_task, self._optimistic_unchoking_task):
+            if task is not None and not task.done():
+                task.cancel()
+        background_tasks = [
+            task for task in (self._regular_choking_task, self._optimistic_unchoking_task)
+            if task is not None
+        ]
+        if background_tasks:
+            await asyncio.gather(*background_tasks, return_exceptions=True)
+        self._regular_choking_task = None
+        self._optimistic_unchoking_task = None
+        self._is_downloading = False
+        self._is_seeding = False
+
         async with self._peers_lock:
             connections = list(self._connections)
             self._connections.clear()
@@ -351,17 +385,3 @@ class Peers:
 
         for peer in connections:
             await peer.close()
-
-    async def start_seeding(self):
-        self._is_seeding = True
-        async with self._peers_lock:
-            connections = list(self._connections)
-        for peer in connections:
-            await peer.start_seeding()
-
-    async def stop_seeding(self):
-        self._is_seeding = False
-        async with self._peers_lock:
-            connections = list(self._connections)
-        for peer in connections:
-            await peer.stop_seeding()
