@@ -16,6 +16,22 @@ const saveName = (info_hash: string, torrentFilePath: string) => {
     try { localStorage.setItem(NAMES_KEY, JSON.stringify({ ...loadNames(), [info_hash]: torrentFilePath })); } catch { /* ignore */ }
 }
 
+// last known torrent list, so the UI survives the backend being off (and can re-add everything after a restart,
+// since the backend keeps its torrents in memory only)
+const CACHE_KEY = "app.torrentCache";
+const loadCache = (): BackendTorrent[] => {
+    try {
+        const parsed = JSON.parse(localStorage.getItem(CACHE_KEY) ?? "[]");
+        return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+}
+const saveCache = (list: BackendTorrent[]) => {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(list)); } catch { /* ignore */ }
+}
+// cached entries are shown as idle: live numbers are meaningless while the backend is unreachable
+const idleCopy = (t: BackendTorrent): BackendTorrent => ({ ...t, download_speed: 0, connected_peers: 0 });
+const looksLikeTorrentPath = (p: string) => /[\\/]/.test(p) && /\.torrent$/i.test(p);
+
 const jsonHeaders = {"Content-Type" : "application/json"};
 
 
@@ -30,7 +46,7 @@ const parseJson = async <T>(response : Response) : Promise<T> => {
 
 
 const getTorrentStatus = async(info_hash : string, download_path : string) : Promise<BackendTorrent> => {
-    const response = await fetch(`${API_BASE}/torrents/${info_hash}/${encodePath(download_path)}`, {
+    const response = await fetch(`${API_BASE}/torrents/status/${info_hash}/${encodePath(download_path)}`, {
         method : "GET",
         headers : jsonHeaders
     });
@@ -49,6 +65,16 @@ const getTorrentStatus = async(info_hash : string, download_path : string) : Pro
 
    return {torrentFilePath: loadNames()[info_hash] ?? info_hash.slice(0, 8) , info_hash , download_path, ...data}
 }
+
+
+const sameStatus = (a : BackendTorrent, b : BackendTorrent) : boolean =>
+    a.is_downloading === b.is_downloading
+    && a.is_seeding === b.is_seeding
+    && a.download_speed === b.download_speed
+    && a.downloaded_pieces === b.downloaded_pieces
+    && a.total_pieces === b.total_pieces
+    && a.total_size === b.total_size
+    && a.connected_peers === b.connected_peers;
 
 
 const getAllTorrents = async() : Promise<BackendTorrent[]> => {
@@ -131,11 +157,39 @@ const changeTorrentStatus = async(
 }
 
 
+// the backend forgot torrents the cache still knows (it was restarted): add them back and restore their flags
+const restoreMissing = async(list : BackendTorrent[]) : Promise<BackendTorrent[]> => {
+    const missing = loadCache().filter(c => !list.some(l => l.info_hash === c.info_hash && l.download_path === c.download_path));
+    let restored = false;
+    for (const c of missing) {
+        if (!looksLikeTorrentPath(c.torrentFilePath)) continue;
+        try {
+            const response = await fetch(`${API_BASE}/torrents`, {
+                method : "POST",
+                headers : jsonHeaders,
+                body : JSON.stringify({ file_path : c.torrentFilePath, download_path : c.download_path })
+            });
+            if (!response.ok) continue;
+            restored = true;
+            if (c.is_downloading || c.is_seeding) {
+                await changeTorrentStatus(c.info_hash, c.download_path, c.is_downloading, c.is_seeding);
+            }
+        } catch (err) {
+            console.error("Failed to restore cached torrent: ", err);
+        }
+    }
+    return restored ? getAllTorrents() : list;
+}
+
 //hook useTorrent
 
 export function useTorrent(){
-    const[torrents , setTorrents] = useState<BackendTorrent[]>([]);
+    // start from the cached list so the UI isn't empty while (or if) the backend is unreachable
+    const[torrents , setTorrents] = useState<BackendTorrent[]>(() => loadCache().map(idleCopy));
     const[loading , setLoading] = useState(true);
+    // the cache is only rewritten once the backend answered at least once, so an empty answer
+    // from a restarted backend can't wipe it before the torrents are restored
+    const cacheReadyRef = useRef(false);
     const torrentRef = useRef<BackendTorrent[]>([]);
 
     useEffect(() => {
@@ -143,12 +197,17 @@ export function useTorrent(){
     }, [torrents]);
 
 
+    useEffect(() => {
+        if (cacheReadyRef.current) saveCache(torrents);
+    }, [torrents]);
+
     // true when the backend can't be reached
     const[serverOffline , setServerOffline] = useState(false);
 
     //intial load
     useEffect(() => {
-        getAllTorrents().then((list) => {
+        getAllTorrents().then(restoreMissing).then((list) => {
+            cacheReadyRef.current = true;
             setTorrents(list);
             setServerOffline(false);
             setLoading(false);
@@ -162,7 +221,8 @@ export function useTorrent(){
     // reload the whole list from the backend; torrents with a change in flight keep their current state
     const refresh = async() : Promise<void> => {
         try {
-            const list = await getAllTorrents();
+            const list = await restoreMissing(await getAllTorrents());
+            cacheReadyRef.current = true;
             setServerOffline(false);
             setTorrents((prev) => list.map((t) =>
                 pendingRef.current.has(t.info_hash) ? (prev.find((p) => p.info_hash === t.info_hash) ?? t) : t));
@@ -188,19 +248,39 @@ export function useTorrent(){
     const queuedRef = useRef<Map<string, { download_path: string, is_downloading: boolean, is_seeding: boolean }>>(new Map());
 
     //pull for update on downloading torrent 
+    // one batched poll at a time: a slow backend can't pile up overlapping requests, and the whole
+    // list is committed in a single state update (one render per tick instead of one per torrent)
     useEffect(() => {
-        const interval = setInterval(() => {
-            torrentRef.current
-            .filter((t) => t.is_downloading && !pendingRef.current.has(t.info_hash))
-            .forEach((t) => {
-                getTorrentStatus(t.info_hash ,t.download_path).then((updated) => {
-                    if (pendingRef.current.has(updated.info_hash)) return;
-                    setTorrents((prev) => 
-                    prev.map((p) => p.info_hash === updated.info_hash ? updated : p));
-                }).catch(() => { setServerOffline(true); });
-            });
+        let inFlight = false;
+        const interval = setInterval(async () => {
+            if (inFlight) return;
+            const targets = torrentRef.current
+                .filter((t) => t.is_downloading && !pendingRef.current.has(t.info_hash));
+            if (targets.length === 0) return;
+            inFlight = true;
+            try {
+                const results = await Promise.all(
+                    targets.map((t) => getTorrentStatus(t.info_hash, t.download_path)));
+                const byHash = new Map(results.map((r) => [r.info_hash, r]));
+                setTorrents((prev) => {
+                    let changed = false;
+                    const next = prev.map((p) => {
+                        const updated = byHash.get(p.info_hash);
+                        if (!updated || pendingRef.current.has(p.info_hash)) return p;
+                        // keep the old object when nothing visible changed, so React can skip re-rendering
+                        if (sameStatus(p, updated)) return p;
+                        changed = true;
+                        return updated;
+                    });
+                    return changed ? next : prev;
+                });
+            } catch {
+                setServerOffline(true);
+            } finally {
+                inFlight = false;
+            }
         }, POLL_INTERVAL_MS);
-        return () => clearInterval(interval); 
+        return () => clearInterval(interval);
     }, []);
 
 

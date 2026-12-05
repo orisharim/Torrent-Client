@@ -84,6 +84,7 @@ export const TorrentProvider = ({ children }: { children: React.ReactNode }) => 
     name: torrentName(t.torrentFilePath),
     size: (t.total_size ?? 0) / 1024 ** 3,
     progress: t.total_pieces > 0 ? (t.downloaded_pieces / t.total_pieces) * 100 : 0,
+    // backend already reports MB/s (see _calculate_download_speed in torrent_session.py)
     speed: Math.round(t.download_speed * 100) / 100,
     status: deriveStatus(t),
     isDownloading: t.is_downloading,

@@ -37,6 +37,15 @@ const formatEstimatedTime = (torrent: Torrent) => {
   return `${secs}s`;
 };
 
+// downloading but no data flowing: the server doesn't expose per-peer choke state, so infer it —
+// peers connected yet 0 speed means they're (most likely) choking us; no peers means still searching
+const waitingNote = (torrent: Torrent): string | null => {
+  if (!torrent.isDownloading || torrent.speed > 0 || torrent.progress >= 100) return null;
+  return torrent.peers > 0
+    ? `Choked · waiting for ${torrent.peers} peer${torrent.peers === 1 ? "" : "s"} to send data`
+    : "Searching for peers…";
+};
+
 // info card that follows the mouse while hovering a row; positioned directly on the DOM node
 // (via ref) so mouse movement doesn't re-render the whole table
 type HoverCardProps = { torrent: Torrent; standby: boolean; cardRef: RefObject<HTMLDivElement | null> };
@@ -45,7 +54,7 @@ const HoverCard = ({ torrent, standby, cardRef }: HoverCardProps) => {
   const rows: [string, string][] = [
     ["Status", standby ? "Standby (no internet)" : torrent.status],
     ["Size", torrent.size > 0 ? `${torrent.size.toFixed(2)} GB` : "Unknown"],
-    ["Progress", `${torrent.progress.toFixed(1)}%`],
+    ["Progress", `${torrent.progress.toFixed(2)}%`],
     ["Speed", !standby && torrent.speed > 0 ? `${torrent.speed.toFixed(2)} MB/s` : "—"],
     ["Peers", String(torrent.peers)],
     ["ETA", standby ? "—" : formatEstimatedTime(torrent)],
@@ -318,6 +327,14 @@ const TableRow = ({ index, torrent, standby, selected, onToggleSelect, onSetFlag
           Standby · No internet connection
         </span>
       )}
+      {!standby && !torrent.stalled && !torrent.pending && waitingNote(torrent) && (
+        <span
+          className="inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
+          title="Inferred from the connected-peer count and speed; the server doesn't report per-peer choke state yet"
+        >
+          {waitingNote(torrent)}
+        </span>
+      )}
       {!standby && torrent.stalled && (
         <div className="flex items-center gap-2 mt-1">
           <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${failedBadgeCls}`}>Download failed</span>
@@ -404,6 +421,9 @@ const PeersModal = ({ torrent, onClose }: PeersModalProps) => (
       <p className="text-gray-700 dark:text-gray-200">
         Connected peers: <span className="font-semibold">{torrent.peers}</span>
       </p>
+      {waitingNote(torrent) && (
+        <p className="mt-2 text-amber-600 dark:text-amber-400">{waitingNote(torrent)}</p>
+      )}
       {/* TODO: list each peer (address, download/upload speed, choke state) once the backend exposes it */}
       <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">
         Per-peer details aren't available yet — the server only reports the number of connected peers.
@@ -432,7 +452,7 @@ const ActionsModal = ({ torrent, standby, onClose, onPause, onResume, onRetry, o
 
   const details: [string, string][] = [
     ["Size", torrent.size > 0 ? `${torrent.size.toFixed(2)} GB` : "Unknown"],
-    ["Progress", `${torrent.progress.toFixed(1)}%`],
+    ["Progress", `${torrent.progress.toFixed(2)}%`],
     ["Pieces", `${torrent.downloadedPieces} / ${torrent.totalPieces}`],
     ["Speed", !standby && torrent.speed > 0 ? `${torrent.speed.toFixed(2)} MB/s` : "—"],
     ["ETA", standby ? "—" : formatEstimatedTime(torrent)],
