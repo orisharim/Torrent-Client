@@ -20,7 +20,13 @@ export const HomePage = () => {
     { label: "Upload", value: `${uploadSpeed.toFixed(2)} MB/s`, icon: <Upload className="w-5 h-5" /> },
     { label: "Active", value: activeTorrents, icon: <Activity className="w-5 h-5" /> },
     { label: "Seeding", value: seedingTorrents, icon: <Share2 className="w-5 h-5" /> },
-    { label: "Peers", value: totalPeers, icon: <Users className="w-5 h-5" /> },
+    {
+      label: "Peers",
+      value: totalPeers,
+      icon: <Users className="w-5 h-5" />,
+      detailsTitle: "Peers per torrent",
+      details: torrents.map((t) => ({ label: t.name, value: t.peers })),
+    },
   ];
 
   return (
@@ -44,7 +50,7 @@ export const HomePage = () => {
               />
             ))
           : stats.map((stat) => (
-              <StatCard key={stat.label} label={stat.label} value={stat.value} icon={stat.icon} />
+              <StatCard key={stat.label} label={stat.label} value={stat.value} icon={stat.icon} details={stat.details} detailsTitle={stat.detailsTitle} />
             ))}
       </div>
     </div>

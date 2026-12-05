@@ -33,5 +33,13 @@ export type Torrent = {
   status: TorrentStatus;
   isDownloading: boolean;
   isSeeding: boolean;
+  // requested flags while a status change is still being applied by the backend
+  pending?: { isDownloading: boolean; isSeeding: boolean };
   peers: number;
+  // downloading but stuck at 0 speed for a while (and not just offline / mid status change)
+  stalled: boolean;
+  downloadPath: string;
+  torrentFilePath: string;
+  downloadedPieces: number;
+  totalPieces: number;
 };

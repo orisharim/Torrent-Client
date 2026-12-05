@@ -1,5 +1,6 @@
 import {
   Link,
+  RefreshCw,
   Square,
   Trash2,
   Search,
@@ -17,10 +18,11 @@ import ConfirmDialog from "../ui/ConfirmDialog";
 
 const Toolbar = () => {
   const { theme, setTheme } = useTheme();
-  const { torrents, selected, pauseAll, deleteTorrents } = useTorrents();
+  const { torrents, selected, pauseAll, deleteTorrents, refresh } = useTorrents();
   const { filterText, setFilterText, openAddDialog, showToast, setPage } = useUI();
 
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const hasDownloading = torrents.some((torrent) => torrent.status === "Downloading");
@@ -48,6 +50,17 @@ const Toolbar = () => {
     showToast("Stop All");
   };
 
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refresh();
+    } catch {
+      showToast("Failed to refresh torrents");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "Escape") {
       setFilterText("");
@@ -73,6 +86,13 @@ const Toolbar = () => {
         label="Stop"
         onClick={handleStopAll}
         disabled={!hasDownloading}
+      />
+
+      <ToolbarButton
+        icon={<RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />}
+        label="Refresh"
+        onClick={handleRefresh}
+        disabled={refreshing}
       />
 
       <ToolbarButton

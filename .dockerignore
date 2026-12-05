@@ -1,7 +1,7 @@
 node_modules
 dist
 .git
-.gitignore
+src-tauri
+.env
 Dockerfile
-README.md
 npm-debug.log
