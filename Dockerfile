@@ -1,20 +1,13 @@
-# Build stage
 FROM node:22-alpine AS build
-
 WORKDIR /app
-
 COPY package*.json ./
-RUN npm install
-
+RUN npm ci
 COPY . .
-RUN npm run build
+# Address the BROWSER uses to reach the backend (not the container-internal one)
+ARG VITE_APP_BASE_URL=http://localhost:5000/
+ENV VITE_APP_BASE_URL=$VITE_APP_BASE_URL
+RUN npx vite build
 
-
-# Production stage
 FROM nginx:alpine
-
 COPY --from=build /app/dist /usr/share/nginx/html
-
 EXPOSE 80
-
-CMD ["nginx", "-g", "daemon off;"]
