@@ -7,6 +7,7 @@ const ThemeContext = createContext<{
   setTheme: (t: Theme) => void;
 }>({ theme: "System default", setTheme: () => {} });
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useTheme = () => useContext(ThemeContext);
 
 const THEME_STORAGE_KEY = "app.theme";

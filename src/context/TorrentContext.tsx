@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTorrent } from "../hooks/useTorrent";
 import { useOnline } from "../hooks/useOnline";
 import type { Torrent, TorrentStatus } from "../services/types";
@@ -46,6 +46,7 @@ const TorrentContext = createContext<TorrentContextType>({
   refresh: async () => {},
 });
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useTorrents = () => useContext(TorrentContext);
 
 const deriveStatus = (t: { is_downloading: boolean; is_seeding: boolean; downloaded_pieces: number; total_pieces: number }): TorrentStatus => {
@@ -69,15 +70,38 @@ export const TorrentProvider = ({ children }: { children: React.ReactNode }) => 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const online = useOnline();
   // when each torrent's speed first dropped to 0 while downloading (cleared as soon as data flows again)
-  const zeroSpeedSince = useRef<Map<string, number>>(new Map());
+  const [zeroSpeedSince, setZeroSpeedSince] = useState<Record<string, number>>({});
+  const [now, setNow] = useState(() => Date.now());
+
+  // track which torrents are idle (kept in state, updated outside of render)
+  useEffect(() => {
+    const t0 = Date.now();
+    // syncing derived timing state with polled data; bails out (returns prev) when nothing changed
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setZeroSpeedSince((prev) => {
+      const next: Record<string, number> = {};
+      for (const t of rawTorrents) {
+        const idle = online && t.is_downloading && t.download_speed <= 0
+          && t.downloaded_pieces < t.total_pieces && !pendingFlags[t.info_hash];
+        if (idle) next[t.info_hash] = prev[t.info_hash] ?? t0;
+      }
+      const same = Object.keys(next).length === Object.keys(prev).length
+        && Object.keys(next).every((k) => prev[k] === next[k]);
+      return same ? prev : next;
+    });
+  }, [rawTorrents, pendingFlags, online]);
+
+  // tick the clock while something is idle so the stall timeout can fire
+  const anyIdle = Object.keys(zeroSpeedSince).length > 0;
+  useEffect(() => {
+    if (!anyIdle) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [anyIdle]);
 
   const torrents = useMemo<Torrent[]>(() => rawTorrents.map((t) => {
-    const idle = online && t.is_downloading && t.download_speed <= 0
-      && t.downloaded_pieces < t.total_pieces && !pendingFlags[t.info_hash];
-    if (!idle) zeroSpeedSince.current.delete(t.info_hash);
-    else if (!zeroSpeedSince.current.has(t.info_hash)) zeroSpeedSince.current.set(t.info_hash, Date.now());
-    const since = zeroSpeedSince.current.get(t.info_hash);
-    return { ...t, stalled: since !== undefined && Date.now() - since >= STALL_TIMEOUT_MS };
+    const since = zeroSpeedSince[t.info_hash];
+    return { ...t, stalled: since !== undefined && now - since >= STALL_TIMEOUT_MS };
   }).map(({ stalled, ...t }) => ({
     stalled,
     id: t.info_hash,
@@ -97,7 +121,7 @@ export const TorrentProvider = ({ children }: { children: React.ReactNode }) => 
     torrentFilePath: t.torrentFilePath,
     downloadedPieces: t.downloaded_pieces,
     totalPieces: t.total_pieces,
-  })), [rawTorrents, pendingFlags, online]);
+  })), [rawTorrents, pendingFlags, zeroSpeedSince, now]);
 
   const toggleSelect = useCallback((id: string) => {
     setSelected((prev) => {
@@ -130,7 +154,12 @@ export const TorrentProvider = ({ children }: { children: React.ReactNode }) => 
   const retryTorrent = useCallback((id: string) => {
     const raw = findByInfoHash(id);
     if (!raw) return;
-    zeroSpeedSince.current.delete(id);
+    setZeroSpeedSince((prev) => {
+      if (!(id in prev)) return prev;
+      const rest = { ...prev };
+      delete rest[id];
+      return rest;
+    });
     void hookPauseTorrent(id, raw.download_path);
     void hookResumeTorrent(id, raw.download_path);
   }, [findByInfoHash, hookPauseTorrent, hookResumeTorrent]);

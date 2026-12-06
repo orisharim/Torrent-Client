@@ -16,22 +16,6 @@ const saveName = (info_hash: string, torrentFilePath: string) => {
     try { localStorage.setItem(NAMES_KEY, JSON.stringify({ ...loadNames(), [info_hash]: torrentFilePath })); } catch { /* ignore */ }
 }
 
-// last known torrent list, so the UI survives the backend being off (and can re-add everything after a restart,
-// since the backend keeps its torrents in memory only)
-const CACHE_KEY = "app.torrentCache";
-const loadCache = (): BackendTorrent[] => {
-    try {
-        const parsed = JSON.parse(localStorage.getItem(CACHE_KEY) ?? "[]");
-        return Array.isArray(parsed) ? parsed : [];
-    } catch { return []; }
-}
-const saveCache = (list: BackendTorrent[]) => {
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify(list)); } catch { /* ignore */ }
-}
-// cached entries are shown as idle: live numbers are meaningless while the backend is unreachable
-const idleCopy = (t: BackendTorrent): BackendTorrent => ({ ...t, download_speed: 0, connected_peers: 0 });
-const looksLikeTorrentPath = (p: string) => /[\\/]/.test(p) && /\.torrent$/i.test(p);
-
 const jsonHeaders = {"Content-Type" : "application/json"};
 
 
@@ -157,39 +141,11 @@ const changeTorrentStatus = async(
 }
 
 
-// the backend forgot torrents the cache still knows (it was restarted): add them back and restore their flags
-const restoreMissing = async(list : BackendTorrent[]) : Promise<BackendTorrent[]> => {
-    const missing = loadCache().filter(c => !list.some(l => l.info_hash === c.info_hash && l.download_path === c.download_path));
-    let restored = false;
-    for (const c of missing) {
-        if (!looksLikeTorrentPath(c.torrentFilePath)) continue;
-        try {
-            const response = await fetch(`${API_BASE}/torrents`, {
-                method : "POST",
-                headers : jsonHeaders,
-                body : JSON.stringify({ file_path : c.torrentFilePath, download_path : c.download_path })
-            });
-            if (!response.ok) continue;
-            restored = true;
-            if (c.is_downloading || c.is_seeding) {
-                await changeTorrentStatus(c.info_hash, c.download_path, c.is_downloading, c.is_seeding);
-            }
-        } catch (err) {
-            console.error("Failed to restore cached torrent: ", err);
-        }
-    }
-    return restored ? getAllTorrents() : list;
-}
-
 //hook useTorrent
 
 export function useTorrent(){
-    // start from the cached list so the UI isn't empty while (or if) the backend is unreachable
-    const[torrents , setTorrents] = useState<BackendTorrent[]>(() => loadCache().map(idleCopy));
+    const[torrents , setTorrents] = useState<BackendTorrent[]>([]);
     const[loading , setLoading] = useState(true);
-    // the cache is only rewritten once the backend answered at least once, so an empty answer
-    // from a restarted backend can't wipe it before the torrents are restored
-    const cacheReadyRef = useRef(false);
     const torrentRef = useRef<BackendTorrent[]>([]);
 
     useEffect(() => {
@@ -197,17 +153,12 @@ export function useTorrent(){
     }, [torrents]);
 
 
-    useEffect(() => {
-        if (cacheReadyRef.current) saveCache(torrents);
-    }, [torrents]);
-
     // true when the backend can't be reached
     const[serverOffline , setServerOffline] = useState(false);
 
     //intial load
     useEffect(() => {
-        getAllTorrents().then(restoreMissing).then((list) => {
-            cacheReadyRef.current = true;
+        getAllTorrents().then((list) => {
             setTorrents(list);
             setServerOffline(false);
             setLoading(false);
@@ -221,8 +172,7 @@ export function useTorrent(){
     // reload the whole list from the backend; torrents with a change in flight keep their current state
     const refresh = async() : Promise<void> => {
         try {
-            const list = await restoreMissing(await getAllTorrents());
-            cacheReadyRef.current = true;
+            const list = await getAllTorrents();
             setServerOffline(false);
             setTorrents((prev) => list.map((t) =>
                 pendingRef.current.has(t.info_hash) ? (prev.find((p) => p.info_hash === t.info_hash) ?? t) : t));
