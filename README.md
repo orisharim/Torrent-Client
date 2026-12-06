@@ -16,6 +16,21 @@ All torrent logic lives in the separate **Flask backend**. The GUI talks to it o
 
 **Requirements:** Node 22+, Rust toolchain (for Tauri), and the Flask backend running on `localhost:5000`.
 
+### Quick start (just press the run script)
+
+Start the Flask backend first, then run the script for your OS:
+
+| OS | Action |
+|---|---|
+| Windows | Double-click `run.bat` |
+| Linux / macOS | Run `./run.sh` |
+
+The script does everything for you: checks that Node and Rust are installed, creates `.env` from `.env.example` if missing, installs npm dependencies, and launches the desktop app (`npm run tauri dev`).
+
+Start the Flask backend before launching the GUI, otherwise the torrent list will stay empty.
+
+### Manual commands (optional)
+
 ```bash
 npm install
 cp .env.example .env        # sets VITE_APP_BASE_URL (default http://localhost:5000/)
@@ -23,8 +38,6 @@ npm run tauri dev           # desktop app with hot reload
 npm run dev                 # browser only (native file pickers won't work)
 npm run tauri build         # production desktop bundle (see Known issues first)
 ```
-
-Start the Flask backend before launching the GUI, otherwise the torrent list will stay empty.
 
 ---
 

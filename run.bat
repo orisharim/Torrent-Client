@@ -16,6 +16,7 @@ if not exist ".env" (
 
 echo Installing/updating dependencies from package.json...
 call npm install
+call npm audit fix
 if errorlevel 1 (
   echo [ERROR] npm install failed.
   pause
