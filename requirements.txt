@@ -9,4 +9,4 @@
 # Optional (only for the native desktop window via "npm run tauri dev"):
 #   Rust toolchain                 https://rustup.rs
 #
-# To start: double-click run.bat
+# To start: double-click run.bat (Windows) or run ./run.sh (Linux)

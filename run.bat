@@ -14,14 +14,12 @@ if not exist ".env" (
   copy ".env.example" ".env" >nul
 )
 
-if not exist "node_modules" (
-  echo Installing dependencies - first run only...
-  call npm install
-  if errorlevel 1 (
-    echo [ERROR] npm install failed.
-    pause
-    exit /b 1
-  )
+echo Installing/updating dependencies from package.json...
+call npm install
+if errorlevel 1 (
+  echo [ERROR] npm install failed.
+  pause
+  exit /b 1
 )
 
 where cargo >nul 2>nul
