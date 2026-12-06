@@ -1,17 +1,38 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { MouseEvent, RefObject } from "react";
+import type { MouseEvent, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Download, MoreVertical, Pause, Play, RotateCw, Trash2, WifiOff, X } from "lucide-react";
 import { useTorrents } from "../../context/TorrentContext";
-import type { Torrent } from "../../services/types";
+import type { Torrent, TorrentStatus } from "../../services/types";
 import { useUI } from "../../context/UIContext";
 import { useOnline } from "../../hooks/useOnline";
 import { getShowHoverCard } from "../../services/preferences";
-import { statusStyles } from "../ui/badgeStyles";
 import Button from "../ui/Button";
 import ConfirmDialog from "../ui/ConfirmDialog";
-import EmptyState from "../ui/EmptyState";
 import Modal from "../ui/Modal";
+
+const statusStyles: Record<TorrentStatus, string> = {
+  Downloading: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
+  Paused:      "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
+  Completed:   "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300",
+  Seeding:     "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300",
+};
+
+type EmptyStateProps = {
+  icon?: ReactNode;
+  title: string;
+  description?: string;
+  action?: ReactNode;
+};
+
+const EmptyState = ({ icon, title, description, action }: EmptyStateProps) => (
+  <div className="flex flex-col items-center justify-center gap-2 py-10 px-4 text-center">
+    {icon && <div className="text-stone-300 dark:text-stone-600 mb-1">{icon}</div>}
+    <p className="text-sm font-medium text-stone-600 dark:text-stone-300">{title}</p>
+    {description && <p className="text-xs text-stone-400 dark:text-stone-500">{description}</p>}
+    {action && <div className="mt-3">{action}</div>}
+  </div>
+);
 
 const statusPriority: Record<Torrent["status"], number> = {
   Downloading: 0,
