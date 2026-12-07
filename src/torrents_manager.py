@@ -167,12 +167,7 @@ async def get_torrent_status(info_hash: bytes, download_path: str) -> dict | Non
         return None
     return await session.get_status()
 
-async def change_torrent_status(
-    info_hash: bytes,
-    download_path: str,
-    is_downloading: bool | None = None,
-    is_seeding: bool | None = None,
-) -> bool:
+async def change_torrent_status(info_hash: bytes, download_path: str, is_downloading: bool | None = None, is_seeding: bool | None = None,) -> bool:
     session = torrents.get((info_hash, download_path))
     if session is None:
         return False

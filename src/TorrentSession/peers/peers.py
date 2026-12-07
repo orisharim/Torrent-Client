@@ -234,8 +234,6 @@ class Peers:
                 return False
 
             if not await peer.connect():
-                if self._logger:
-                    self._logger.log_by_file("peers", f"Failed to connect to peer {peer._host}:{peer._port}")
                 return False
 
             if not await peer.is_message_loop_running():

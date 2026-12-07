@@ -116,10 +116,9 @@ def clear_piece_in_bitfield(bitfield: bytes | None, piece_index: int) -> bytes:
     )
 
 def check_bitfield_has_piece(bitfield: bytes, piece_index: int) -> bool:
-    byte_index = piece_index // 8
-    if byte_index < 0 or byte_index >= len(bitfield):
-        return False
-
-    bit_offset = piece_index % 8
-    mask = 1 << (7 - bit_offset)
-    return (bitfield[byte_index] & mask) != 0
+    byte_index, bit_offset = divmod(piece_index, 8)
+    
+    if 0 <= byte_index < len(bitfield):
+        return bool(bitfield[byte_index] & (0x80 >> bit_offset))
+    
+    return False
