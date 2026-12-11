@@ -291,7 +291,7 @@ const TableHead = ({ allSelected, someSelected, onToggleAll }: TableHeadProps) =
       <th className="text-start px-4 py-3 w-[9%] whitespace-nowrap">Size</th>
       <th className="text-start px-4 py-3 w-[16%]">Progress</th>
       <th className="text-start px-4 py-3 w-[11%] whitespace-nowrap hidden sm:table-cell">Speed</th>
-      <th className="text-start px-4 py-3 w-[9%] whitespace-nowrap hidden lg:table-cell">ETA</th>
+      <th className="text-start px-4 py-3 w-[9%] whitespace-nowrap hidden sm:table-cell">ETA</th>
       <th className="px-3 py-3 w-[12%] whitespace-nowrap text-center">Downloading</th>
       <th className="px-3 py-3 w-[9%] whitespace-nowrap text-center">Seeding</th>
       <th className="text-center px-2 py-3 w-20">Actions</th>
@@ -321,6 +321,7 @@ const TableRow = ({ index, torrent, standby, selected, onToggleSelect, onSetFlag
   const shownDownloading = torrent.pending?.isDownloading ?? torrent.isDownloading;
   const shownSeeding = torrent.pending?.isSeeding ?? torrent.isSeeding;
   const pendingClass = torrent.pending ? "opacity-40" : "";
+  const waiting = !standby && !torrent.stalled && !torrent.pending ? waitingNote(torrent) : null;
   return (
   <tr
     onMouseEnter={onHoverStart}
@@ -348,14 +349,6 @@ const TableRow = ({ index, torrent, standby, selected, onToggleSelect, onSetFlag
           Standby · No internet connection
         </span>
       )}
-      {!standby && !torrent.stalled && !torrent.pending && waitingNote(torrent) && (
-        <span
-          className="inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
-          title="Inferred from the connected-peer count and speed; the server doesn't report per-peer choke state yet"
-        >
-          {waitingNote(torrent)}
-        </span>
-      )}
       {!standby && torrent.stalled && (
         <div className="flex items-center gap-2 mt-1">
           <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${failedBadgeCls}`}>Download failed</span>
@@ -372,12 +365,22 @@ const TableRow = ({ index, torrent, standby, selected, onToggleSelect, onSetFlag
 
     <td className="px-4 py-3">
       <div className="flex items-center gap-2">
-        <div className="flex-1 min-w-16 bg-blue-100 dark:bg-blue-900/40 rounded-full h-2 overflow-hidden">
-          <div
-            className="bg-blue-500 h-full rounded-full transition-all duration-500"
-            style={{ width: `${torrent.progress}%` }}
-          />
-        </div>
+        {waiting ? (
+          // takes the progress bar's place while no data is flowing
+          <span
+            className="flex-1 min-w-0 px-2 py-0.5 rounded-lg text-xs font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
+            title="Inferred from the connected-peer count and speed; the server doesn't report per-peer choke state yet"
+          >
+            {waiting}
+          </span>
+        ) : (
+          <div className="flex-1 min-w-16 bg-blue-100 dark:bg-blue-900/40 rounded-full h-2 overflow-hidden">
+            <div
+              className="bg-blue-500 h-full rounded-full transition-all duration-500"
+              style={{ width: `${torrent.progress}%` }}
+            />
+          </div>
+        )}
         <span className="text-xs text-gray-500 dark:text-gray-400 w-8 text-end">{Math.round(torrent.progress)}%</span>
       </div>
     </td>
@@ -386,7 +389,7 @@ const TableRow = ({ index, torrent, standby, selected, onToggleSelect, onSetFlag
       {!standby && torrent.speed > 0 ? `${torrent.speed.toFixed(2)} MB/s` : "—"}
     </td>
 
-    <td className="px-4 py-3 text-gray-600 dark:text-gray-300 whitespace-nowrap hidden lg:table-cell">
+    <td className="px-4 py-3 text-gray-600 dark:text-gray-300 whitespace-nowrap hidden sm:table-cell">
       {formatEstimatedTime(torrent)}
     </td>
 
