@@ -71,7 +71,7 @@ const Toolbar = () => {
   return (
     <div className="sticky top-0 z-40 w-full h-16 bg-blue-100 dark:bg-stone-900 border-b border-blue-200 dark:border-blue-900 px-4 py-2 flex flex-nowrap items-center gap-2">
 
-      <Button text="Add Torrent" variant="primary" action={() => openAddDialog("magnet")} />
+      <Button text="Add Torrent" variant="primary" action={() => openAddDialog("file")} />
 
       <ToolbarButton
         icon={<Link size={16} />}

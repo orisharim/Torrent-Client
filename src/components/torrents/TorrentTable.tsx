@@ -185,7 +185,7 @@ export const TorrentTable = () => {
           icon={<Download size={28} />}
           title="No torrents yet"
           description="Click Add Torrent to get started"
-          action={<Button text="Add Torrent" variant="primary" action={() => openAddDialog("magnet")} />}
+          action={<Button text="Add Torrent" variant="primary" action={() => openAddDialog("file")} />}
         />
       ) : filtered.length === 0 ? (
         <EmptyState title={`No torrents match "${filterText.trim()}"`} />

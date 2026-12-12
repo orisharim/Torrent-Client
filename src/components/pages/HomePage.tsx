@@ -34,7 +34,7 @@ export const HomePage = () => {
           <p className="text-sm text-stone-500 dark:text-stone-400 mt-1">Overview of your torrent activity</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button text="Add Torrent" icon={<Plus size={16} />} action={() => openAddDialog("magnet")} variant="primary" />
+          <Button text="Add Torrent" icon={<Plus size={16} />} action={() => openAddDialog("file")} variant="primary" />
           <Button text="Magnet" icon={<Link size={16} />} action={() => openAddDialog("magnet")} />
         </div>
       </div>
