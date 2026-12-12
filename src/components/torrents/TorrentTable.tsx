@@ -77,6 +77,7 @@ const HoverCard = ({ torrent, standby, cardRef }: HoverCardProps) => {
     ["Size", torrent.size > 0 ? `${torrent.size.toFixed(2)} GB` : "Unknown"],
     ["Progress", `${torrent.progress.toFixed(2)}%`],
     ["Speed", !standby && torrent.speed > 0 ? `${torrent.speed.toFixed(2)} MB/s` : "—"],
+    ["Upload", !standby && torrent.uploadSpeed > 0 ? `${torrent.uploadSpeed.toFixed(2)} MB/s` : "—"],
     ["Peers", String(torrent.peers)],
     ["ETA", standby ? "—" : formatEstimatedTime(torrent)],
   ];
@@ -387,6 +388,9 @@ const TableRow = ({ index, torrent, standby, selected, onToggleSelect, onSetFlag
 
     <td className="px-4 py-3 text-gray-600 dark:text-gray-300 whitespace-nowrap hidden sm:table-cell">
       {!standby && torrent.speed > 0 ? `${torrent.speed.toFixed(2)} MB/s` : "—"}
+      {!standby && torrent.uploadSpeed > 0 && (
+        <div className="text-xs text-indigo-600 dark:text-indigo-300">↑ {torrent.uploadSpeed.toFixed(2)} MB/s</div>
+      )}
     </td>
 
     <td className="px-4 py-3 text-gray-600 dark:text-gray-300 whitespace-nowrap hidden sm:table-cell">
@@ -479,6 +483,7 @@ const ActionsModal = ({ torrent, standby, onClose, onPause, onResume, onRetry, o
     ["Progress", `${torrent.progress.toFixed(2)}%`],
     ["Pieces", `${torrent.downloadedPieces} / ${torrent.totalPieces}`],
     ["Speed", !standby && torrent.speed > 0 ? `${torrent.speed.toFixed(2)} MB/s` : "—"],
+    ["Upload", !standby && torrent.uploadSpeed > 0 ? `${torrent.uploadSpeed.toFixed(2)} MB/s` : "—"],
     ["ETA", standby ? "—" : formatEstimatedTime(torrent)],
     ["Peers", String(torrent.peers)],
     ["Downloading", torrent.isDownloading ? "Yes" : "No"],

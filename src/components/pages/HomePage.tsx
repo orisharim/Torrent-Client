@@ -11,8 +11,7 @@ export const HomePage = () => {
   const seedingTorrents = torrents.filter((t) => t.status === "Seeding").length;
   const totalPeers = torrents.reduce((sum, t) => sum + t.peers, 0);
 
-  // TODO: backend doesn't report an upload speed anywhere in the torrent status payload yet — always 0 until it does
-  const uploadSpeed = 0;
+  const uploadSpeed = torrents.reduce((sum, t) => sum + t.uploadSpeed, 0);
 
   const stats = [
     { label: "Upload", value: `${uploadSpeed.toFixed(2)} MB/s`, icon: <Upload className="w-5 h-5" /> },

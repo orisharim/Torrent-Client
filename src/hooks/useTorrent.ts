@@ -41,6 +41,7 @@ const getTorrentStatus = async(info_hash : string, download_path : string) : Pro
         is_downloading: boolean,
         is_seeding: boolean,
         download_speed: number,
+        upload_speed: number,
         downloaded_pieces: number,
         total_pieces: number,
         total_size: number,
@@ -55,6 +56,7 @@ const sameStatus = (a : BackendTorrent, b : BackendTorrent) : boolean =>
     a.is_downloading === b.is_downloading
     && a.is_seeding === b.is_seeding
     && a.download_speed === b.download_speed
+    && a.upload_speed === b.upload_speed
     && a.downloaded_pieces === b.downloaded_pieces
     && a.total_pieces === b.total_pieces
     && a.total_size === b.total_size
@@ -209,7 +211,7 @@ export function useTorrent(){
     // latest request made while one was in flight; sent once the current one finishes
     const queuedRef = useRef<Map<string, { download_path: string, is_downloading: boolean, is_seeding: boolean }>>(new Map());
 
-    //pull for update on downloading torrent 
+    //pull for update on downloading or seeding torrents 
     // one batched poll at a time: a slow backend can't pile up overlapping requests, and the whole
     // list is committed in a single state update (one render per tick instead of one per torrent)
     useEffect(() => {
@@ -217,7 +219,7 @@ export function useTorrent(){
         const interval = setInterval(async () => {
             if (inFlight) return;
             const targets = torrentRef.current
-                .filter((t) => t.is_downloading && !pendingRef.current.has(t.info_hash));
+                .filter((t) => (t.is_downloading || t.is_seeding) && !pendingRef.current.has(t.info_hash));
             if (targets.length === 0) return;
             inFlight = true;
             try {

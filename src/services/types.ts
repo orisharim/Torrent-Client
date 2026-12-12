@@ -15,6 +15,7 @@ export type BackendTorrent = {
   download_path: string;
   timestamp: number;
   download_speed: number;
+  upload_speed: number;
   downloaded_pieces: number;
   total_pieces: number;
   total_size: number;
@@ -30,6 +31,7 @@ export type Torrent = {
   size: number; // GB
   progress: number; // 0-100
   speed: number; // MB/s
+  uploadSpeed: number; // MB/s
   status: TorrentStatus;
   isDownloading: boolean;
   isSeeding: boolean;
