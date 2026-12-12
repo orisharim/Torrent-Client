@@ -61,6 +61,21 @@ const sameStatus = (a : BackendTorrent, b : BackendTorrent) : boolean =>
     && a.connected_peers === b.connected_peers;
 
 
+// one torrent failing (e.g. it was just deleted) must not fail the whole batch: it is left out of the
+// result. Only a network error (fetch throws a TypeError) means the backend can't be reached
+const getTorrentStatuses = async(targets : Array<{info_hash: string , download_path: string}>) : Promise<BackendTorrent[]> => {
+    const results = await Promise.allSettled(
+        targets.map(t => getTorrentStatus(t.info_hash , t.download_path))
+    );
+    return results.flatMap((result) => {
+        if (result.status === "fulfilled") return [result.value];
+        if (result.reason instanceof TypeError) throw result.reason;
+        console.warn("Failed to get torrent status: ", result.reason);
+        return [];
+    });
+}
+
+
 const getAllTorrents = async() : Promise<BackendTorrent[]> => {
     const response = await fetch(`${API_BASE}/torrents`, {
         method : "GET",
@@ -73,10 +88,7 @@ const getAllTorrents = async() : Promise<BackendTorrent[]> => {
         torrents : Array<{info_hash: string , download_path: string}>
     }>(response)
 
-    const torrents = await Promise.all(
-        data.torrents.map(t => getTorrentStatus(t.info_hash , t.download_path))
-    );
-    return torrents;
+    return getTorrentStatuses(data.torrents);
 }
 
 
@@ -209,8 +221,7 @@ export function useTorrent(){
             if (targets.length === 0) return;
             inFlight = true;
             try {
-                const results = await Promise.all(
-                    targets.map((t) => getTorrentStatus(t.info_hash, t.download_path)));
+                const results = await getTorrentStatuses(targets);
                 const byHash = new Map(results.map((r) => [r.info_hash, r]));
                 setTorrents((prev) => {
                     let changed = false;
