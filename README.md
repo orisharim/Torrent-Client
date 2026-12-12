@@ -152,5 +152,5 @@ All bodies must be non-empty JSON objects.
 - **The production build likely fails.** `tauri.conf.json` expects the built frontend in `../build`, but Vite outputs to `dist`. Change it to `"frontendDist": "../dist"`.
 - **Magnet links don't work.** The tab exists, but Submit only works for `.torrent` files because the backend has no magnet endpoint.
 - **Finding a newly added torrent is fragile.** `POST /api/torrents` doesn't return the `info_hash`, so the GUI compares the torrent list before and after adding. Have the POST return it instead.
-- **No per-torrent settings in the GUI.** The backend supports connection limits, speed limits and tracker amount, but there are no inputs for them yet.
+- **Limited per-torrent settings.** Max connections and tracker amount can be set when adding a torrent, but not changed afterwards. There are no speed limit inputs, because the backend saves speed limits without applying them.
 - **Same torrent in two folders.** The backend identifies a torrent by `info_hash` + `download_path`, but the GUI uses only `info_hash`, so the two entries get mixed up.

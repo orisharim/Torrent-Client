@@ -15,17 +15,25 @@ export const AddTorrentDialog = () => {
   const [magnetUri, setMagnetUri] = useState("");
   const [torrentFilePath, setTorrentFilePath] = useState("");
   const [downloadPath, setDownloadPath] = useState("");
+  // left empty = use the backend's default
+  const [maxConnections, setMaxConnections] = useState("");
+  const [trackerAmount, setTrackerAmount] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const magnetValid = magnetUri.trim().startsWith("magnet:?");
   // TODO: backend has no magnet-link endpoint yet — only add-by-file-path is wired up
-  const canSubmit = !submitting && tab === "file" && torrentFilePath.trim() !== "" && downloadPath.trim() !== "";
+  const limitsValid = [maxConnections, trackerAmount].every((value) => /^\d*$/.test(value.trim()));
+  const canSubmit = !submitting && limitsValid && tab === "file" && torrentFilePath.trim() !== "" && downloadPath.trim() !== "";
+  const toLimit = (value: string) => value.trim() === "" ? undefined : Number(value);
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
     setSubmitting(true);
     try {
-      await addTorrent(torrentFilePath.trim(), downloadPath.trim());
+      await addTorrent(torrentFilePath.trim(), downloadPath.trim(), {
+        max_connections: toLimit(maxConnections),
+        tracker_amount: toLimit(trackerAmount),
+      });
       showToast("Torrent added");
       closeAddDialog();
     } catch (err) {
@@ -141,6 +149,28 @@ export const AddTorrentDialog = () => {
                 </button>
               </div>
             </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {([
+                ["Max connections", maxConnections, setMaxConnections, "0 = unlimited"],
+                ["Trackers at once", trackerAmount, setTrackerAmount, "0 = all"],
+              ] as const).map(([label, value, setValue, hint]) => (
+                <label key={label} className="flex flex-col gap-1.5 text-xs font-medium text-stone-600 dark:text-stone-400">
+                  {label}
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={value}
+                    onChange={(e) => setValue(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") handleSubmit(); }}
+                    placeholder={`Default (${hint})`}
+                    className="min-w-0 text-sm font-normal border border-blue-200 dark:border-blue-700 rounded-lg px-3 py-2.5 bg-white dark:bg-stone-700 text-stone-800 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </label>
+              ))}
+            </div>
+            {!limitsValid && (
+              <p className="text-xs text-red-500 dark:text-red-400">Limits must be whole numbers (0 or more)</p>
+            )}
           </div>
         )}
 

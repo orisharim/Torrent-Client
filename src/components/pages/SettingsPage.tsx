@@ -142,7 +142,7 @@ export const SettingsPage = ({ onClose }: SettingsPageProps) => {
                   <Toggle checked={settings.enable_port_downloading} onChange={(v) => update("enable_port_downloading", v)} />
                 </Row>
                 <p className="text-xs text-stone-400 dark:text-stone-500">
-                  Connection limits and speed limits are per-torrent — configure them when adding a torrent.
+                  Connection and tracker limits are per-torrent — configure them when adding a torrent.
                 </p>
               </>
             )}

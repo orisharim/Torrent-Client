@@ -1,7 +1,7 @@
 import { API_BASE, encodePath } from "../services/backend";
 import { useEffect, useRef, useState } from "react";
 import { getStartDownloadingOnAdd } from "../services/preferences";
-import type { BackendTorrent } from "../services/types";
+import type { BackendTorrent, TorrentLimits } from "../services/types";
 
 const POLL_INTERVAL_MS = 500; 
 
@@ -99,7 +99,7 @@ const getAllTorrents = async() : Promise<BackendTorrent[]> => {
 const postAddTorrent = async(
     torrentFilePath : string, 
     downloadPath : string,
-    settings?: any) : Promise<{info_hash : string}> => {
+    limits?: TorrentLimits) : Promise<{info_hash : string}> => {
         // snapshot first: the POST doesn't return the info_hash, so the new torrent is the one not listed before
         const keyOf = (t : {info_hash : string, download_path : string}) => `${t.info_hash}|${t.download_path}`;
         const before = new Set((await getAllTorrents()).map(keyOf));
@@ -109,10 +109,7 @@ const postAddTorrent = async(
             body : JSON.stringify({
                 file_path: torrentFilePath,
                 download_path : downloadPath,
-                max_connections : settings?.max_connections,
-                download_speed_limit: settings?.download_speed_limit,
-                upload_speed_limit : settings?.upload_speed_limit,
-                tracker_amount : settings?.tracker_amount 
+                ...limits
             })
         });
         await parseJson<{status : string}>(response);
@@ -249,8 +246,8 @@ export function useTorrent(){
     }, []);
 
 
-    const addTorrent = async(torrentFilePath : string , downloadPath : string) : Promise<void> => {
-        const result = await postAddTorrent(torrentFilePath, downloadPath);
+    const addTorrent = async(torrentFilePath : string , downloadPath : string, limits?: TorrentLimits) : Promise<void> => {
+        const result = await postAddTorrent(torrentFilePath, downloadPath, limits);
         saveName(result.info_hash, torrentFilePath);
         const status = await getTorrentStatus(result.info_hash, downloadPath);
         setTorrents((prev) => [status , ...prev.filter((t) => t.info_hash !== result.info_hash)]);

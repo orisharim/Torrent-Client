@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useTorrent } from "../hooks/useTorrent";
 import { useOnline } from "../hooks/useOnline";
-import type { Torrent, TorrentStatus } from "../services/types";
+import type { Torrent, TorrentLimits, TorrentStatus } from "../services/types";
 
 type TorrentContextType = {
   torrents: Torrent[];
@@ -10,7 +10,7 @@ type TorrentContextType = {
   selected: Set<string>;
   setSelected: React.Dispatch<React.SetStateAction<Set<string>>>;
   toggleSelect: (id: string) => void;
-  addTorrent: (torrentFilePath: string, downloadPath: string) => Promise<void>;
+  addTorrent: (torrentFilePath: string, downloadPath: string, limits?: TorrentLimits) => Promise<void>;
   pauseTorrent: (id: string) => void;
   resumeTorrent: (id: string) => void;
   retryTorrent: (id: string) => void;
@@ -133,8 +133,8 @@ export const TorrentProvider = ({ children }: { children: React.ReactNode }) => 
     });
   }, []);
 
-  const addTorrent = useCallback(async (torrentFilePath: string, downloadPath: string) => {
-    await hookAddTorrent(torrentFilePath, downloadPath);
+  const addTorrent = useCallback(async (torrentFilePath: string, downloadPath: string, limits?: TorrentLimits) => {
+    await hookAddTorrent(torrentFilePath, downloadPath, limits);
   }, [hookAddTorrent]);
 
   const findByInfoHash = useCallback(

@@ -25,6 +25,12 @@ export type BackendTorrent = {
   unchoked_peers: number;
 };
 
+// per-torrent limits chosen when adding; an omitted field keeps the backend's default
+export type TorrentLimits = {
+  max_connections?: number; // 0 = unlimited
+  tracker_amount?: number; // trackers contacted at once, 0 = all
+};
+
 // torrent as displayed in the UI
 export type Torrent = {
   id: string; // info_hash
