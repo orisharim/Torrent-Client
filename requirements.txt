@@ -1,0 +1,12 @@
+# GUI requirements (Torrent-Client-gui)
+# This is a Node.js project, so pip is not used. Dependencies live in package.json
+# and are installed automatically by run.bat.
+#
+# Needed on the machine:
+#   Node.js >= 22 (includes npm)   https://nodejs.org
+#   Flask backend running on http://localhost:5000
+#
+# Optional (only for the native desktop window via "npm run tauri dev"):
+#   Rust toolchain                 https://rustup.rs
+#
+# To start: double-click run.bat (Windows) or run ./run.sh (Linux)
