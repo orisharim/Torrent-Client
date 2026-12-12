@@ -51,9 +51,10 @@ type SettingsPageProps = {
 
 export const SettingsPage = ({ onClose }: SettingsPageProps) => {
   const { showToast } = useUI();
-  const { settings: liveSettings, saveSettings, resetSettings } = useSettings();
+  const { settings: liveSettings, loading, loadError, saveSettings, resetSettings } = useSettings();
   const [settings, setSettings] = useState<GlobalSettings>(DEFAULT_GLOBAL_SETTINGS);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [startOnAdd, setStartOnAdd] = useState(getStartDownloadingOnAdd);
   const [hoverCard, setHoverCard] = useState(getShowHoverCard);
 
@@ -68,18 +69,36 @@ export const SettingsPage = ({ onClose }: SettingsPageProps) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
   };
 
-  const handleSave = () => {
-    saveSettings(settings); // REPLACE: await + error handling
+  const handleSave = async () => {
+    // local preferences don't depend on the server
     setStartDownloadingOnAdd(startOnAdd);
     setShowHoverCard(hoverCard);
+    // never send the placeholder defaults over settings that couldn't be loaded
+    if (!loadError) {
+      setSaving(true);
+      try {
+        await saveSettings(settings);
+      } catch (err) {
+        console.error("Failed to save settings: ", err);
+        showToast("Failed to save connection settings", "error");
+        return;
+      } finally {
+        setSaving(false);
+      }
+    }
     setSaved(true);
-    showToast("Settings saved");
+    showToast(loadError ? "Preferences saved (connection settings unchanged)" : "Settings saved");
     setTimeout(() => { setSaved(false); onClose(); }, 1200);
   };
 
   const handleReset = () => {
     if (confirm("Reset all settings to defaults?")) {
-      resetSettings().then(setSettings);
+      resetSettings()
+        .then(setSettings)
+        .catch((err) => {
+          console.error("Failed to reset settings: ", err);
+          showToast("Failed to reset connection settings", "error");
+        });
       setStartOnAdd(true);
       setHoverCard(true);
     }
@@ -107,18 +126,26 @@ export const SettingsPage = ({ onClose }: SettingsPageProps) => {
       <div className="flex-1 min-h-0 overflow-y-auto p-5">
         <div className="bg-white dark:bg-stone-800 border border-blue-100 dark:border-blue-900 rounded-xl p-5 flex flex-col gap-6">
           <Section title="Connection">
-            <Row label="Enable receiving peers">
-              <Toggle checked={settings.enable_receiving} onChange={(v) => update("enable_receiving", v)} />
-            </Row>
-            <Row label="Enable DHT" sub="Distributed hash table for trackerless torrents">
-              <Toggle checked={settings.enable_dht} onChange={(v) => update("enable_dht", v)} />
-            </Row>
-            <Row label="Enable port forwarding">
-              <Toggle checked={settings.enable_port_downloading} onChange={(v) => update("enable_port_downloading", v)} />
-            </Row>
-            <p className="text-xs text-stone-400 dark:text-stone-500">
-              Connection limits and speed limits are per-torrent — configure them when adding a torrent.
-            </p>
+            {loading || loadError ? (
+              <p className={`text-sm ${loadError ? "text-red-600 dark:text-red-400" : "text-stone-500 dark:text-stone-400"}`}>
+                {loadError ? "Couldn't load connection settings from the server. Reopen Settings to try again." : "Loading…"}
+              </p>
+            ) : (
+              <>
+                <Row label="Enable receiving peers">
+                  <Toggle checked={settings.enable_receiving} onChange={(v) => update("enable_receiving", v)} />
+                </Row>
+                <Row label="Enable DHT" sub="Distributed hash table for trackerless torrents">
+                  <Toggle checked={settings.enable_dht} onChange={(v) => update("enable_dht", v)} />
+                </Row>
+                <Row label="Enable port forwarding">
+                  <Toggle checked={settings.enable_port_downloading} onChange={(v) => update("enable_port_downloading", v)} />
+                </Row>
+                <p className="text-xs text-stone-400 dark:text-stone-500">
+                  Connection limits and speed limits are per-torrent — configure them when adding a torrent.
+                </p>
+              </>
+            )}
           </Section>
 
           <Section title="Adding torrents">
@@ -141,7 +168,8 @@ export const SettingsPage = ({ onClose }: SettingsPageProps) => {
         <Button text="Cancel" action={onClose} />
         <button
           type="button"
-          onClick={handleSave}
+          onClick={() => { void handleSave(); }}
+          disabled={loading || saving || saved}
           className={`text-sm px-4 py-2 rounded-full text-white font-medium transition-colors ${
             saved ? "bg-green-500" : "bg-blue-600 hover:bg-blue-700"
           }`}

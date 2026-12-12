@@ -41,10 +41,16 @@ const saveGlobalSettings = async (settings: GlobalSettings): Promise<void> => {
 export function useSettings() {
     const [settings, setSettings] = useState<GlobalSettings>(DEFAULT_GLOBAL_SETTINGS);
     const [loading, setLoading] = useState(true);
+    // true when `settings` are only the defaults because the server's values couldn't be read
+    const [loadError, setLoadError] = useState(false);
 
     useEffect(() => {
         getGlobalSettings()
             .then(setSettings)
+            .catch((err) => {
+                console.error("Failed to load settings: ", err);
+                setLoadError(true);
+            })
             .finally(() => setLoading(false));
     }, []);
 
@@ -55,6 +61,7 @@ export function useSettings() {
     const saveSettings = async (next: GlobalSettings): Promise<void> => {
         await saveGlobalSettings(next);
         setSettings(next);
+        setLoadError(false);
     };
 
     const resetSettings = async (): Promise<GlobalSettings> => {
@@ -62,5 +69,5 @@ export function useSettings() {
         return DEFAULT_GLOBAL_SETTINGS;
     };
 
-    return { settings, loading, updateSetting, saveSettings, resetSettings };
+    return { settings, loading, loadError, updateSetting, saveSettings, resetSettings };
 }
