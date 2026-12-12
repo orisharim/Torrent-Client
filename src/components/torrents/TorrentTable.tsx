@@ -58,13 +58,15 @@ const formatEstimatedTime = (torrent: Torrent) => {
   return `${secs}s`;
 };
 
-// downloading but no data flowing: the server doesn't expose per-peer choke state, so infer it —
-// peers connected yet 0 speed means they're (most likely) choking us; no peers means still searching
+// why a downloading torrent has no data flowing: no peers yet, every peer is choking us,
+// or some have unchoked us but haven't sent anything yet
 const waitingNote = (torrent: Torrent): string | null => {
   if (!torrent.isDownloading || torrent.speed > 0 || torrent.progress >= 100) return null;
-  return torrent.peers > 0
-    ? `Choked · waiting for ${torrent.peers} peer${torrent.peers === 1 ? "" : "s"} to send data`
-    : "Searching for peers…";
+  if (torrent.peers === 0) return "Searching for peers…";
+  const plural = (count: number) => `${count} peer${count === 1 ? "" : "s"}`;
+  return torrent.unchokedPeers === 0
+    ? `Choked · waiting for ${plural(torrent.peers)} to unchoke`
+    : `Waiting for data from ${plural(torrent.unchokedPeers)}`;
 };
 
 // info card that follows the mouse while hovering a row; positioned directly on the DOM node
@@ -370,7 +372,7 @@ const TableRow = ({ index, torrent, standby, selected, onToggleSelect, onSetFlag
           // takes the progress bar's place while no data is flowing
           <span
             className="flex-1 min-w-0 px-2 py-0.5 rounded-lg text-xs font-medium bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
-            title="Inferred from the connected-peer count and speed; the server doesn't report per-peer choke state yet"
+            title={`${torrent.unchokedPeers} of ${torrent.peers} connected peers aren't choking you`}
           >
             {waiting}
           </span>
@@ -449,12 +451,15 @@ const PeersModal = ({ torrent, onClose }: PeersModalProps) => (
       <p className="text-gray-700 dark:text-gray-200">
         Connected peers: <span className="font-semibold">{torrent.peers}</span>
       </p>
+      <p className="text-gray-700 dark:text-gray-200">
+        Not choking you: <span className="font-semibold">{torrent.unchokedPeers}</span>
+      </p>
       {waitingNote(torrent) && (
         <p className="mt-2 text-amber-600 dark:text-amber-400">{waitingNote(torrent)}</p>
       )}
       {/* TODO: list each peer (address, download/upload speed, choke state) once the backend exposes it */}
       <p className="mt-3 text-xs text-stone-500 dark:text-stone-400">
-        Per-peer details aren't available yet — the server only reports the number of connected peers.
+        Per-peer details aren't available yet — the server only reports peer counts.
       </p>
     </div>
   </Modal>

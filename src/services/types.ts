@@ -22,6 +22,7 @@ export type BackendTorrent = {
   is_downloading: boolean;
   is_seeding: boolean;
   connected_peers: number;
+  unchoked_peers: number;
 };
 
 // torrent as displayed in the UI
@@ -38,6 +39,7 @@ export type Torrent = {
   // requested flags while a status change is still being applied by the backend
   pending?: { isDownloading: boolean; isSeeding: boolean };
   peers: number;
+  unchokedPeers: number; // connected peers that aren't choking us
   // downloading but stuck at 0 speed for a while (and not just offline / mid status change)
   stalled: boolean;
   downloadPath: string;

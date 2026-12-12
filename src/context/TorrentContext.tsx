@@ -118,6 +118,7 @@ export const TorrentProvider = ({ children }: { children: React.ReactNode }) => 
       ? { isDownloading: pendingFlags[t.info_hash].is_downloading, isSeeding: pendingFlags[t.info_hash].is_seeding }
       : undefined,
     peers: t.connected_peers,
+    unchokedPeers: t.unchoked_peers,
     downloadPath: t.download_path,
     torrentFilePath: t.torrentFilePath,
     downloadedPieces: t.downloaded_pieces,

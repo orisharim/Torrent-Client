@@ -45,7 +45,8 @@ const getTorrentStatus = async(info_hash : string, download_path : string) : Pro
         downloaded_pieces: number,
         total_pieces: number,
         total_size: number,
-        connected_peers: number
+        connected_peers: number,
+        unchoked_peers: number
     }>(response);
 
    return {torrentFilePath: loadNames()[info_hash] ?? info_hash.slice(0, 8) , info_hash , download_path, ...data}
@@ -60,7 +61,8 @@ const sameStatus = (a : BackendTorrent, b : BackendTorrent) : boolean =>
     && a.downloaded_pieces === b.downloaded_pieces
     && a.total_pieces === b.total_pieces
     && a.total_size === b.total_size
-    && a.connected_peers === b.connected_peers;
+    && a.connected_peers === b.connected_peers
+    && a.unchoked_peers === b.unchoked_peers;
 
 
 // one torrent failing (e.g. it was just deleted) must not fail the whole batch: it is left out of the
